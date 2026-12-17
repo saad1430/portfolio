@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, Contrast, Menu, Monitor, Moon, Sun, X } from 'lucide-react';
+import { ArrowUpRight, Check, Contrast, Menu, Monitor, Moon, Sun, X } from 'lucide-react';
 import { type SectionVisibility, type ThemePreference } from '../data/portfolioData';
 
 interface NavbarProps {
@@ -70,17 +70,28 @@ export default function Navbar({
     };
   }, [themeMenuOpen]);
 
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setMobileOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [mobileOpen]);
+
   const currentThemeOption =
     THEME_OPTIONS.find((item) => item.id === theme) || THEME_OPTIONS[0];
   const ActiveIcon = currentThemeOption.Icon;
 
   return (
-    <header className="sticky top-0 z-40 border-b border-zinc-200/50 dark:border-[#323743]/70 amoled:border-zinc-800/60 bg-zinc-50/60 dark:bg-[#1a1c20]/65 amoled:bg-black/55 backdrop-blur-xl">
-      <div className="page-container flex h-16 items-center justify-between gap-8 px-4 sm:px-6 lg:px-8">
+    <header className="sticky top-0 z-40 border-b border-zinc-200/50 dark:border-[#323743]/70 amoled:border-zinc-800/60 bg-zinc-50/75 dark:bg-[#1a1c20]/80 amoled:bg-black/75 backdrop-blur-xl">
+      <div className="page-container flex h-16 items-center justify-between gap-4 md:gap-8 px-4 sm:px-6 lg:px-8">
         {/* Zone 1: Single-line Brand Wordmark */}
         <a
           href="#top"
-          className="font-display text-xl font-bold tracking-tight text-zinc-950 dark:text-zinc-50 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded-sm"
+          className="font-display text-lg sm:text-xl font-bold tracking-tight text-zinc-950 dark:text-zinc-50 whitespace-nowrap truncate min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded-sm"
         >
           {brandName}
         </a>
@@ -170,9 +181,9 @@ export default function Navbar({
       {mobileOpen && (
         <nav
           aria-label="Mobile navigation"
-          className="md:hidden border-t border-zinc-200/60 dark:border-[#323743]/70 amoled:border-zinc-800/60 bg-zinc-50/90 dark:bg-[#1a1c20]/95 amoled:bg-black/95 backdrop-blur-xl px-4 py-4"
+          className="md:hidden border-t border-zinc-200/60 dark:border-[#323743]/70 amoled:border-zinc-800/60 bg-zinc-50/95 dark:bg-[#1a1c20]/95 amoled:bg-black/95 backdrop-blur-xl px-4 py-3"
         >
-          <div className="flex flex-col gap-1">
+          <div className="flex flex-col divide-y divide-zinc-200/60 dark:divide-[#2e333e]/80 amoled:divide-zinc-900">
             {navLinks.map((item) => (
               <a
                 key={item.label}
@@ -180,9 +191,12 @@ export default function Navbar({
                 target={item.external ? '_blank' : undefined}
                 rel={item.external ? 'noopener noreferrer' : undefined}
                 onClick={() => setMobileOpen(false)}
-                className="flex min-h-[44px] items-center justify-between rounded-lg px-3 py-2 text-base font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-[#262a33] amoled:hover:bg-zinc-900 transition-colors"
+                className="flex min-h-[48px] items-center justify-between px-2 py-2.5 text-base font-medium text-zinc-800 dark:text-zinc-200 hover:text-blue-600 dark:hover:text-blue-400 transition-colors"
               >
                 <span>{item.label}</span>
+                {item.external && (
+                  <ArrowUpRight className="h-4 w-4 text-zinc-400 dark:text-zinc-500" aria-hidden="true" />
+                )}
               </a>
             ))}
           </div>

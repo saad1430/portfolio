@@ -10,6 +10,7 @@ import {
   type PortfolioDatabase,
   type SubmittedInquiry,
 } from '../src/data/portfolioData.ts';
+import type { OAuthAdminUser } from './oauthHelpers.ts';
 
 export type StorageEngine = 'mongodb' | 'mysql' | 'local-nosql';
 
@@ -21,6 +22,7 @@ const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
 const PORTFOLIO_FILE = path.join(DATA_DIR, 'portfolio-db.json');
 const INQUIRIES_FILE = path.join(DATA_DIR, 'inquiries.json');
 const ADMIN_AUTH_FILE = path.join(DATA_DIR, 'admin-auth.json');
+const AUTH_SESSIONS_FILE = path.join(DATA_DIR, 'auth-sessions.json');
 
 let mongoClientPromise: Promise<MongoClient> | null = null;
 let mysqlPool: Pool | null = null;
@@ -151,6 +153,13 @@ async function getMysqlPool(): Promise<Pool> {
       CREATE TABLE IF NOT EXISTS admin_config (
         config_key VARCHAR(64) PRIMARY KEY,
         config_value TEXT NOT NULL
+      )
+    `);
+    await mysqlPool.execute(`
+      CREATE TABLE IF NOT EXISTS auth_sessions (
+        token_hash VARCHAR(64) PRIMARY KEY,
+        user_json TEXT NOT NULL,
+        expires_at BIGINT NOT NULL
       )
     `);
     mysqlInitialized = true;
@@ -499,6 +508,134 @@ export async function saveAdminPasswordHashOnce(passwordHash: string): Promise<b
       if (existing?.passwordHash) return false;
       await writeLocalJson(ADMIN_AUTH_FILE, { passwordHash });
       return true;
+    }
+  );
+}
+
+interface StoredAuthSession {
+  _id: string;
+  user: OAuthAdminUser;
+  expiresAt: number;
+  createdAt: number;
+}
+
+export async function saveAuthSession(
+  tokenHash: string,
+  user: OAuthAdminUser,
+  expiresAt: number
+): Promise<void> {
+  const engine = getStorageEngine();
+
+  await withExternalFallback(
+    engine,
+    async () => {
+      if (engine === 'mongodb') {
+        const db = await getMongoDb();
+        const col = db.collection<StoredAuthSession>('auth_sessions');
+        await col.updateOne(
+          { _id: tokenHash },
+          { $set: { user, expiresAt, createdAt: Date.now() } },
+          { upsert: true }
+        );
+        void col.deleteMany({ expiresAt: { $lte: Date.now() } }).catch(() => {});
+        return;
+      }
+
+      const pool = await getMysqlPool();
+      await pool.execute(
+        'INSERT INTO auth_sessions (token_hash, user_json, expires_at) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE user_json = VALUES(user_json), expires_at = VALUES(expires_at)',
+        [tokenHash, JSON.stringify(user), expiresAt]
+      );
+      void pool.execute('DELETE FROM auth_sessions WHERE expires_at <= ?', [Date.now()]).catch(() => {});
+    },
+    async () => {
+      const now = Date.now();
+      const sessions = await readLocalJson<Record<string, { user: OAuthAdminUser; expiresAt: number }>>(
+        AUTH_SESSIONS_FILE,
+        {}
+      );
+      const cleaned: Record<string, { user: OAuthAdminUser; expiresAt: number }> = {};
+      for (const [key, entry] of Object.entries(sessions)) {
+        if (entry && typeof entry.expiresAt === 'number' && entry.expiresAt > now) {
+          cleaned[key] = entry;
+        }
+      }
+      cleaned[tokenHash] = { user, expiresAt };
+      await writeLocalJson(AUTH_SESSIONS_FILE, cleaned);
+    }
+  );
+}
+
+export async function readAuthSession(tokenHash: string): Promise<OAuthAdminUser | null> {
+  const engine = getStorageEngine();
+
+  return withExternalFallback(
+    engine,
+    async () => {
+      if (engine === 'mongodb') {
+        const db = await getMongoDb();
+        const col = db.collection<StoredAuthSession>('auth_sessions');
+        const doc = await col.findOne({ _id: tokenHash });
+        if (!doc) return null;
+        if (typeof doc.expiresAt !== 'number' || doc.expiresAt <= Date.now()) {
+          void col.deleteOne({ _id: tokenHash }).catch(() => {});
+          return null;
+        }
+        return doc.user;
+      }
+
+      const pool = await getMysqlPool();
+      const [rows] = await pool.execute<RowDataPacket[]>(
+        'SELECT user_json AS userJson, expires_at AS expiresAt FROM auth_sessions WHERE token_hash = ?',
+        [tokenHash]
+      );
+      if (rows.length === 0) return null;
+      const expiresAt = Number(rows[0].expiresAt);
+      if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
+        void pool.execute('DELETE FROM auth_sessions WHERE token_hash = ?', [tokenHash]).catch(() => {});
+        return null;
+      }
+      if (typeof rows[0].userJson !== 'string') return null;
+      return JSON.parse(rows[0].userJson) as OAuthAdminUser;
+    },
+    async () => {
+      const sessions = await readLocalJson<Record<string, { user: OAuthAdminUser; expiresAt: number }>>(
+        AUTH_SESSIONS_FILE,
+        {}
+      );
+      const entry = sessions[tokenHash];
+      if (!entry || typeof entry.expiresAt !== 'number' || entry.expiresAt <= Date.now()) {
+        return null;
+      }
+      return entry.user;
+    }
+  );
+}
+
+export async function deleteAuthSession(tokenHash: string): Promise<void> {
+  const engine = getStorageEngine();
+
+  await withExternalFallback(
+    engine,
+    async () => {
+      if (engine === 'mongodb') {
+        const db = await getMongoDb();
+        await db.collection<StoredAuthSession>('auth_sessions').deleteOne({ _id: tokenHash });
+        return;
+      }
+
+      const pool = await getMysqlPool();
+      await pool.execute('DELETE FROM auth_sessions WHERE token_hash = ?', [tokenHash]);
+    },
+    async () => {
+      const sessions = await readLocalJson<Record<string, { user: OAuthAdminUser; expiresAt: number }>>(
+        AUTH_SESSIONS_FILE,
+        {}
+      );
+      if (tokenHash in sessions) {
+        delete sessions[tokenHash];
+        await writeLocalJson(AUTH_SESSIONS_FILE, sessions);
+      }
     }
   );
 }

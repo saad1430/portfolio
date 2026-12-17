@@ -71,6 +71,14 @@ export interface LayoutSettings {
   wideMaxWidthUnit: WideMaxWidthUnit;
 }
 
+export interface SeoSettings {
+  metaTitle: string;
+  metaDescription: string;
+  keywords: string[];
+  aiSummary: string;
+  allowAiCrawlers: boolean;
+}
+
 export interface ProfileSummary {
   name: string;
   shortName: string;
@@ -135,6 +143,7 @@ export interface ContactChannel {
 export interface PortfolioDatabase {
   profile: ProfileSummary;
   layoutSettings: LayoutSettings;
+  seo: SeoSettings;
   heroMetrics: HeroMetricItem[];
   sectionVisibility: SectionVisibility;
   sectionCopy: SectionCopy;
@@ -162,6 +171,14 @@ export const DEFAULT_LAYOUT_SETTINGS: LayoutSettings = {
   mode: 'boxed',
   wideMaxWidthValue: 95,
   wideMaxWidthUnit: '%',
+};
+
+export const DEFAULT_SEO_SETTINGS: SeoSettings = {
+  metaTitle: '',
+  metaDescription: '',
+  keywords: [],
+  aiSummary: '',
+  allowAiCrawlers: true,
 };
 
 export const PROFILE_DATA: ProfileSummary = {
@@ -499,6 +516,7 @@ export const CONTACT_CHANNELS: ContactChannel[] = [
 export const DEFAULT_PORTFOLIO_DATA: PortfolioDatabase = {
   profile: PROFILE_DATA,
   layoutSettings: DEFAULT_LAYOUT_SETTINGS,
+  seo: DEFAULT_SEO_SETTINGS,
   heroMetrics: DEFAULT_HERO_METRICS,
   sectionVisibility: DEFAULT_SECTION_VISIBILITY,
   sectionCopy: DEFAULT_SECTION_COPY,
@@ -531,6 +549,26 @@ export function normalizeLayoutSettings(
   return { mode, wideMaxWidthValue, wideMaxWidthUnit };
 }
 
+export function normalizeSeoSettings(
+  raw: Partial<SeoSettings> | null | undefined
+): SeoSettings {
+  const keywords = Array.isArray(raw?.keywords)
+    ? raw.keywords
+        .map((k) => (typeof k === 'string' ? k.trim() : ''))
+        .filter(Boolean)
+        .slice(0, 30)
+    : [];
+
+  return {
+    metaTitle: typeof raw?.metaTitle === 'string' ? raw.metaTitle.trim().slice(0, 120) : '',
+    metaDescription:
+      typeof raw?.metaDescription === 'string' ? raw.metaDescription.trim().slice(0, 320) : '',
+    keywords,
+    aiSummary: typeof raw?.aiSummary === 'string' ? raw.aiSummary.trim().slice(0, 600) : '',
+    allowAiCrawlers: raw?.allowAiCrawlers !== false,
+  };
+}
+
 export function normalizePortfolioData(
   raw: Partial<PortfolioDatabase> | null | undefined
 ): PortfolioDatabase {
@@ -538,6 +576,7 @@ export function normalizePortfolioData(
   return {
     profile: { ...DEFAULT_PORTFOLIO_DATA.profile, ...(src.profile || {}) },
     layoutSettings: normalizeLayoutSettings(src.layoutSettings),
+    seo: normalizeSeoSettings(src.seo),
     heroMetrics: Array.isArray(src.heroMetrics)
       ? src.heroMetrics
       : DEFAULT_PORTFOLIO_DATA.heroMetrics,

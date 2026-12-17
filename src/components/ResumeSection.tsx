@@ -47,26 +47,26 @@ export default function ResumeSection({
   return (
     <section
       id="resume"
-      className="py-16 sm:py-20 border-b border-zinc-200 dark:border-[#323743] amoled:border-zinc-800"
+      className="py-12 sm:py-20 border-b border-zinc-200 dark:border-[#323743] amoled:border-zinc-800"
     >
       <div className="page-container px-4 sm:px-6 lg:px-8">
         {/* Header & Actions */}
-        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5 sm:gap-6">
           <div className="max-w-2xl">
             <p className="text-xs font-medium text-blue-600 dark:text-blue-400">
               {copy.resumeKicker}
             </p>
-            <h2 className="mt-2 font-display text-3xl sm:text-4xl font-bold tracking-tight text-zinc-950 dark:text-zinc-50 headline-balance">
+            <h2 className="mt-2 font-display text-2xl sm:text-4xl font-bold tracking-tight text-zinc-950 dark:text-zinc-50 headline-balance">
               {copy.resumeHeading}
             </h2>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 no-print">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2.5 sm:gap-3 no-print">
             {hasLeftCol && hasRightCol && (
               <div
                 role="group"
                 aria-label="Filter resume sections"
-                className="flex items-center gap-1 rounded-lg bg-zinc-100 dark:bg-[#22252c] amoled:bg-zinc-900 p-1 border border-zinc-200/80 dark:border-[#323743] amoled:border-zinc-800"
+                className="grid grid-cols-3 sm:inline-flex items-center gap-1 rounded-lg bg-zinc-100 dark:bg-[#22252c] amoled:bg-zinc-900 p-1 border border-zinc-200/80 dark:border-[#323743] amoled:border-zinc-800"
               >
                 {[
                   { id: 'all', label: 'Full Resume' },
@@ -79,7 +79,7 @@ export default function ResumeSection({
                       key={tab.id}
                       type="button"
                       onClick={() => setView(tab.id as ResumeView)}
-                      className={`min-h-[36px] rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                      className={`min-h-[40px] sm:min-h-[36px] rounded-md px-2.5 sm:px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
                         active
                           ? 'bg-white dark:bg-[#313641] amoled:bg-zinc-800 text-zinc-950 dark:text-zinc-50 shadow-sm'
                           : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-zinc-100'
@@ -92,25 +92,27 @@ export default function ResumeSection({
               </div>
             )}
 
-            {visibility.downloadCv && (
+            <div className="flex items-center gap-2.5">
+              {visibility.downloadCv && (
+                <button
+                  type="button"
+                  onClick={onDownloadCv}
+                  className="flex-1 sm:flex-initial inline-flex min-h-[44px] sm:min-h-[40px] items-center justify-center gap-2 rounded-lg border border-zinc-200 dark:border-[#363b47] amoled:border-zinc-800 bg-white dark:bg-[#242830] amoled:bg-zinc-900 px-3.5 py-2 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-[#2d323d] amoled:hover:bg-zinc-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Download CV (PDF)</span>
+                </button>
+              )}
+
               <button
                 type="button"
-                onClick={onDownloadCv}
-                className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-zinc-200 dark:border-[#363b47] amoled:border-zinc-800 bg-white dark:bg-[#242830] amoled:bg-zinc-900 px-3.5 py-2 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-[#2d323d] amoled:hover:bg-zinc-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                onClick={handlePrint}
+                className="flex-1 sm:flex-initial inline-flex min-h-[44px] sm:min-h-[40px] items-center justify-center gap-2 rounded-lg bg-zinc-950 dark:bg-zinc-100 px-4 py-2 text-xs font-medium text-white dark:text-zinc-950 hover:bg-zinc-800 dark:hover:bg-zinc-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
               >
-                <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Download CV (PDF)</span>
+                <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Print</span>
               </button>
-            )}
-
-            <button
-              type="button"
-              onClick={handlePrint}
-              className="inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-zinc-950 dark:bg-zinc-100 px-4 py-2 text-xs font-medium text-white dark:text-zinc-950 hover:bg-zinc-800 dark:hover:bg-zinc-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-            >
-              <Printer className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Print</span>
-            </button>
+            </div>
           </div>
         </div>
 
@@ -216,7 +218,7 @@ export default function ResumeSection({
               }
             >
               {visibleSkills.length > 0 && (
-                <div className="rounded-2xl border border-zinc-200 dark:border-[#323743] amoled:border-zinc-800 bg-white dark:bg-[#22252c] amoled:bg-black p-6 sm:p-8 space-y-8">
+                <div className="rounded-2xl border border-zinc-200 dark:border-[#323743] amoled:border-zinc-800 bg-white dark:bg-[#22252c] amoled:bg-black p-5 sm:p-8 space-y-6 sm:space-y-8">
                   <div>
                     <h3 className="font-display text-xl font-bold text-zinc-950 dark:text-zinc-50">
                       03. Technical Skills
@@ -256,7 +258,7 @@ export default function ResumeSection({
               )}
 
               {visibleCertificates.length > 0 && (
-                <div className="rounded-2xl border border-zinc-200 dark:border-[#323743] amoled:border-zinc-800 bg-white dark:bg-[#22252c] amoled:bg-black p-6 sm:p-8 space-y-6">
+                <div className="rounded-2xl border border-zinc-200 dark:border-[#323743] amoled:border-zinc-800 bg-white dark:bg-[#22252c] amoled:bg-black p-5 sm:p-8 space-y-5 sm:space-y-6">
                   <h3 className="font-display text-xl font-bold text-zinc-950 dark:text-zinc-50">
                     04. Certificates
                   </h3>

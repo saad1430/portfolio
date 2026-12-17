@@ -28,19 +28,19 @@ export default function Footer({ profile, visibility, onOpenAdmin }: FooterProps
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-5">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
           {visibility.projects && (
-            <a href="#projects" className="hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors">
+            <a href="#projects" className="inline-flex min-h-[36px] items-center hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors">
               Projects
             </a>
           )}
           {visibility.resume && (
-            <a href="#resume" className="hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors">
+            <a href="#resume" className="inline-flex min-h-[36px] items-center hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors">
               Resume
             </a>
           )}
           {visibility.contact && (
-            <a href="#contact" className="hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors">
+            <a href="#contact" className="inline-flex min-h-[36px] items-center hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors">
               Contact
             </a>
           )}
@@ -49,7 +49,7 @@ export default function Footer({ profile, visibility, onOpenAdmin }: FooterProps
               href={profile.linkedinUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors"
+              className="inline-flex min-h-[36px] items-center gap-1 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors"
             >
               <span>LinkedIn</span>
               <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -60,7 +60,7 @@ export default function Footer({ profile, visibility, onOpenAdmin }: FooterProps
               href={profile.profileUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 font-medium text-zinc-800 dark:text-zinc-200 hover:text-blue-600 dark:hover:text-blue-400 transition-colors"
+              className="inline-flex min-h-[36px] items-center gap-1 font-medium text-zinc-800 dark:text-zinc-200 hover:text-blue-600 dark:hover:text-blue-400 transition-colors"
             >
               <span>GitHub</span>
               <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -69,7 +69,7 @@ export default function Footer({ profile, visibility, onOpenAdmin }: FooterProps
           <button
             type="button"
             onClick={onOpenAdmin}
-            className="inline-flex items-center gap-1 font-medium text-zinc-700 dark:text-zinc-300 hover:text-blue-600 dark:hover:text-blue-400 transition-colors cursor-pointer"
+            className="inline-flex min-h-[36px] items-center gap-1 font-medium text-zinc-700 dark:text-zinc-300 hover:text-blue-600 dark:hover:text-blue-400 transition-colors cursor-pointer"
           >
             <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Login</span>

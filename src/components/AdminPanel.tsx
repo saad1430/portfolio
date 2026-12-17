@@ -344,6 +344,14 @@ export default function AdminPanel({
   const handleOAuthLogin = async (provider: 'github' | 'google') => {
     setAuthError(null);
     setConnectingProvider(provider);
+    const popup = window.open('about:blank', 'oauth_popup', 'width=600,height=700');
+    if (!popup) {
+      pendingNonceRef.current = null;
+      setConnectingProvider(null);
+      setAuthError('Popups were blocked by your browser. Please allow popups and try again.');
+      return;
+    }
+
     try {
       const res = await fetch(`/api/auth/url?provider=${provider}`, {
         credentials: 'include',
@@ -354,19 +362,14 @@ export default function AdminPanel({
         error?: string;
       };
       if (!res.ok || !json.url) {
+        popup.close();
         setConnectingProvider(null);
         setAuthError(json.error || `Unable to initialize ${provider} sign-in.`);
         return;
       }
 
       pendingNonceRef.current = json.clientNonce || null;
-      const popup = window.open(json.url, 'oauth_popup', 'width=600,height=700');
-      if (!popup) {
-        pendingNonceRef.current = null;
-        setConnectingProvider(null);
-        setAuthError('Popups were blocked by your browser. Please allow popups and try again.');
-        return;
-      }
+      popup.location.href = json.url;
 
       popupRef.current = popup;
       stopPolling();
@@ -378,6 +381,7 @@ export default function AdminPanel({
         await refreshAuthStatus();
       }, 500);
     } catch {
+      popup.close();
       pendingNonceRef.current = null;
       setConnectingProvider(null);
       setAuthError('Unable to reach server.');
@@ -633,16 +637,16 @@ export default function AdminPanel({
             <h2 className="font-display text-lg sm:text-xl font-bold tracking-tight">
               {authStatus.authenticated ? 'Portfolio Editor' : 'Login'}
             </h2>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400">
-              {authStatus.authenticated && authStatus.user
-                ? `Signed in via ${
-                    authStatus.user.provider === 'github' ? 'GitHub' : 'Google'
-                  } (${authStatus.user.email || authStatus.user.handle}) · ${engineLabel(
-                    storageEngine
-                  )}`
-                : `Storage Engine: ${engineLabel(storageEngine)}`}
-              {dirty ? ' · Unsaved changes' : ''}
-            </p>
+            {authStatus.authenticated && authStatus.user && (
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                {`Signed in via ${
+                  authStatus.user.provider === 'github' ? 'GitHub' : 'Google'
+                } (${authStatus.user.email || authStatus.user.handle}) · ${engineLabel(
+                  storageEngine
+                )}`}
+                {dirty ? ' · Unsaved changes' : ''}
+              </p>
+            )}
           </div>
 
           <div className="flex items-center gap-2.5 shrink-0">
@@ -697,9 +701,6 @@ export default function AdminPanel({
                 </div>
                 <div>
                   <h3 className="font-display text-lg font-bold">Login</h3>
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                    Sign in with GitHub or Google to edit projects, images, CV, and inbox.
-                  </p>
                 </div>
               </div>
 
@@ -755,15 +756,12 @@ export default function AdminPanel({
                   {authError && (
                     <div
                       role="alert"
-                      className="rounded-lg border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/30 p-3 text-xs text-red-700 dark:text-red-300 space-y-1.5"
+                      className="rounded-lg border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/30 p-3 text-xs text-red-700 dark:text-red-300"
                     >
                       <div className="flex items-start gap-1.5">
                         <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
                         <span>{authError}</span>
                       </div>
-                      <p className="text-[11px] text-zinc-600 dark:text-zinc-400 font-mono break-all">
-                        Callback URL: {`${window.location.origin}/auth/callback`}
-                      </p>
                     </div>
                   )}
 
@@ -1301,6 +1299,136 @@ export default function AdminPanel({
                         }))
                       }
                     />
+                  </div>
+
+                  {/* SEO & AI Discovery (AIO) */}
+                  <div className="space-y-4 border-t border-zinc-200 dark:border-[#323743] amoled:border-zinc-800 pt-6">
+                    <div>
+                      <h3 className="font-display text-lg font-bold">SEO &amp; AI Discovery (AIO)</h3>
+                      <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                        Leave fields blank to generate metadata, JSON-LD schema, and <code className="font-mono">/llm.txt</code> automatically from your live profile, projects, and skills.
+                      </p>
+                    </div>
+
+                    <div className="rounded-xl border border-zinc-200 dark:border-[#323743] amoled:border-zinc-800 bg-white dark:bg-[#22252c] amoled:bg-zinc-950 p-4 space-y-4">
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
+                        <span className="font-medium text-zinc-700 dark:text-zinc-300">Live Endpoints:</span>
+                        <a
+                          href="/robots.txt"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="font-mono text-blue-600 dark:text-blue-400 hover:underline"
+                        >
+                          /robots.txt
+                        </a>
+                        <a
+                          href="/llm.txt"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="font-mono text-blue-600 dark:text-blue-400 hover:underline"
+                        >
+                          /llm.txt
+                        </a>
+                        <a
+                          href="/llms.txt"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="font-mono text-blue-600 dark:text-blue-400 hover:underline"
+                        >
+                          /llms.txt
+                        </a>
+                        <a
+                          href="/sitemap.xml"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="font-mono text-blue-600 dark:text-blue-400 hover:underline"
+                        >
+                          /sitemap.xml
+                        </a>
+                      </div>
+
+                      <Field
+                        label="Custom SEO Title (optional, 30–60 chars recommended)"
+                        value={draft.seo.metaTitle}
+                        onChange={(v) =>
+                          updateDraft((p) => ({
+                            ...p,
+                            seo: { ...p.seo, metaTitle: v },
+                          }))
+                        }
+                      />
+
+                      <TextAreaField
+                        label="Custom Meta Description (optional, 120–160 chars recommended)"
+                        rows={2}
+                        value={draft.seo.metaDescription}
+                        onChange={(v) =>
+                          updateDraft((p) => ({
+                            ...p,
+                            seo: { ...p.seo, metaDescription: v },
+                          }))
+                        }
+                      />
+
+                      <Field
+                        label="SEO Keywords (comma-separated, optional)"
+                        value={draft.seo.keywords.join(', ')}
+                        onChange={(v) =>
+                          updateDraft((p) => ({
+                            ...p,
+                            seo: {
+                              ...p.seo,
+                              keywords: v
+                                .split(',')
+                                .map((k) => k.trim())
+                                .filter(Boolean),
+                            },
+                          }))
+                        }
+                      />
+
+                      <TextAreaField
+                        label="AI Overview / AIO Bio Summary (for llm.txt & Schema.org, optional)"
+                        rows={3}
+                        value={draft.seo.aiSummary}
+                        onChange={(v) =>
+                          updateDraft((p) => ({
+                            ...p,
+                            seo: { ...p.seo, aiSummary: v },
+                          }))
+                        }
+                      />
+
+                      <div className="flex items-center justify-between gap-4 pt-1 border-t border-zinc-200/80 dark:border-[#323743] amoled:border-zinc-800">
+                        <div>
+                          <p className="text-xs font-medium text-zinc-900 dark:text-zinc-100">
+                            Allow AI Search &amp; LLM Crawlers in robots.txt
+                          </p>
+                          <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                            Controls GPTBot, OAI-SearchBot, ClaudeBot, PerplexityBot, and Google-Extended.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateDraft((p) => ({
+                              ...p,
+                              seo: {
+                                ...p.seo,
+                                allowAiCrawlers: !p.seo.allowAiCrawlers,
+                              },
+                            }))
+                          }
+                          className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors shrink-0 cursor-pointer ${
+                            draft.seo.allowAiCrawlers
+                              ? 'border-blue-600 bg-blue-600 text-white'
+                              : 'border-zinc-200 dark:border-[#363b47] bg-zinc-100 dark:bg-[#2a2e37] text-zinc-700 dark:text-zinc-300'
+                          }`}
+                        >
+                          {draft.seo.allowAiCrawlers ? 'Allowed' : 'Blocked'}
+                        </button>
+                      </div>
+                    </div>
                   </div>
                 </div>
               )}
@@ -2425,7 +2553,7 @@ function Field({
         type="text"
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="w-full min-h-[40px] rounded-lg border border-zinc-300 dark:border-[#363b47] amoled:border-zinc-800 bg-zinc-50 dark:bg-[#2a2e37] amoled:bg-zinc-900 px-3 py-2 text-sm text-zinc-950 dark:text-zinc-100 focus:border-blue-600 focus:outline-none"
+        className="w-full min-h-[40px] rounded-lg border border-zinc-300 dark:border-[#363b47] amoled:border-zinc-800 bg-zinc-50 dark:bg-[#2a2e37] amoled:bg-zinc-900 px-3 py-2 text-base sm:text-sm text-zinc-950 dark:text-zinc-100 focus:border-blue-600 focus:outline-none"
       />
     </div>
   );
@@ -2451,7 +2579,7 @@ function TextAreaField({
         rows={rows}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="w-full rounded-lg border border-zinc-300 dark:border-[#363b47] amoled:border-zinc-800 bg-zinc-50 dark:bg-[#2a2e37] amoled:bg-zinc-900 px-3 py-2 text-sm text-zinc-950 dark:text-zinc-100 focus:border-blue-600 focus:outline-none resize-y"
+        className="w-full rounded-lg border border-zinc-300 dark:border-[#363b47] amoled:border-zinc-800 bg-zinc-50 dark:bg-[#2a2e37] amoled:bg-zinc-900 px-3 py-2 text-base sm:text-sm text-zinc-950 dark:text-zinc-100 focus:border-blue-600 focus:outline-none resize-y"
       />
     </div>
   );

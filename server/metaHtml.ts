@@ -47,7 +47,7 @@ export function resolveRequestOrigin(req: Request): string {
   return new URL(getAppUrl()).origin;
 }
 
-function toAbsoluteUrl(rawUrl: string | undefined, origin: string): string | null {
+export function toAbsoluteUrl(rawUrl: string | undefined, origin: string): string | null {
   if (!rawUrl) return null;
   const trimmed = rawUrl.trim();
   if (!trimmed) return null;
@@ -62,17 +62,235 @@ function toAbsoluteUrl(rawUrl: string | undefined, origin: string): string | nul
   }
 }
 
+export function deriveSeoKeywords(portfolio: PortfolioDatabase): string[] {
+  const custom = portfolio.seo?.keywords?.filter((k) => k.trim().length > 0) || [];
+  if (custom.length > 0) {
+    return custom.slice(0, 20);
+  }
+
+  const seen = new Set<string>();
+  const add = (val?: string) => {
+    const trimmed = val?.trim();
+    if (!trimmed) return;
+    if (!seen.has(trimmed.toLowerCase())) {
+      seen.add(trimmed.toLowerCase());
+      ordered.push(trimmed);
+    }
+  };
+  const ordered: string[] = [];
+
+  add(portfolio.profile.name);
+  add(portfolio.profile.role);
+
+  for (const group of portfolio.skillGroups) {
+    if (group.hidden) continue;
+    for (const item of group.items) {
+      if (item.hidden) continue;
+      add(item.name);
+    }
+  }
+
+  for (const proj of portfolio.projects) {
+    if (proj.hidden) continue;
+    add(proj.primaryLanguage);
+    for (const tech of proj.stack) {
+      add(tech);
+    }
+  }
+
+  return ordered.slice(0, 18);
+}
+
+export function buildSeoTitle(portfolio: PortfolioDatabase): string {
+  const custom = portfolio.seo?.metaTitle?.trim();
+  if (custom) return custom;
+  const name = portfolio.profile.name.trim() || 'Developer Portfolio';
+  const role = portfolio.profile.role.trim();
+  return role ? `${name} — ${role}` : name;
+}
+
+export function buildSeoDescription(portfolio: PortfolioDatabase): string {
+  const custom = portfolio.seo?.metaDescription?.trim();
+  if (custom) return custom;
+
+  const baseParts = [portfolio.profile.heroHeadline, portfolio.profile.bio]
+    .map((s) => s?.trim())
+    .filter(Boolean);
+
+  let text = baseParts.join(' ');
+  if (text.length < 120) {
+    const skills = deriveSeoKeywords(portfolio).slice(2, 6).join(', ');
+    if (skills) {
+      text = `${text}${text ? ' ' : ''}Specializing in ${skills}.`;
+    }
+  }
+
+  if (text.length <= 160) {
+    return text;
+  }
+
+  const clipped = text.slice(0, 157);
+  const lastSpace = clipped.lastIndexOf(' ');
+  return `${(lastSpace > 100 ? clipped.slice(0, lastSpace) : clipped).trimEnd()}...`;
+}
+
+export function buildPortfolioStructuredData(
+  portfolio: PortfolioDatabase,
+  origin: string
+): Record<string, unknown> {
+  const canonicalUrl = `${origin.replace(/\/+$/, '')}/`;
+  const personId = `${canonicalUrl}#person`;
+  const websiteId = `${canonicalUrl}#website`;
+  const profilePageId = `${canonicalUrl}#profilepage`;
+  const name = portfolio.profile.name.trim() || 'Software Developer';
+  const role = portfolio.profile.role.trim();
+  const title = buildSeoTitle(portfolio);
+  const description = buildSeoDescription(portfolio);
+  const aiSummary = portfolio.seo?.aiSummary?.trim() || portfolio.profile.bio.trim();
+
+  const fallbackProjectImage = portfolio.projects.find((p) => !p.hidden && p.imageUrl)?.imageUrl;
+  const imageUrl = toAbsoluteUrl(portfolio.profile.heroImageUrl || fallbackProjectImage, origin);
+
+  const sameAs = Array.from(
+    new Set(
+      [
+        portfolio.profile.profileUrl,
+        portfolio.profile.linkedinUrl,
+        ...portfolio.contactChannels
+          .filter((ch) => !ch.hidden && /^https?:\/\//i.test(ch.href))
+          .map((ch) => ch.href),
+      ]
+        .map((url) => url?.trim())
+        .filter((url): url is string => Boolean(url && /^https?:\/\//i.test(url)))
+    )
+  );
+
+  const visibleExperience = portfolio.experience.filter((e) => !e.hidden);
+  const visibleEducation = portfolio.education.filter((e) => !e.hidden);
+  const visibleCertificates = portfolio.certificates.filter((c) => !c.hidden);
+  const visibleProjects = portfolio.projects.filter((p) => !p.hidden);
+  const knowsAbout = deriveSeoKeywords(portfolio).filter(
+    (k) => k.toLowerCase() !== name.toLowerCase()
+  );
+
+  const personNode: Record<string, unknown> = {
+    '@type': 'Person',
+    '@id': personId,
+    name,
+    url: canonicalUrl,
+    description: aiSummary || description,
+  };
+
+  if (portfolio.profile.login.trim()) {
+    personNode.alternateName = portfolio.profile.login.trim();
+  }
+  if (role) {
+    personNode.jobTitle = role;
+  }
+  if (imageUrl) {
+    personNode.image = imageUrl;
+  }
+  if (portfolio.profile.location.trim()) {
+    personNode.homeLocation = {
+      '@type': 'Place',
+      name: portfolio.profile.location.trim(),
+    };
+  }
+  if (sameAs.length > 0) {
+    personNode.sameAs = sameAs;
+  }
+  if (knowsAbout.length > 0) {
+    personNode.knowsAbout = knowsAbout;
+  }
+  if (visibleExperience[0]?.organization) {
+    personNode.worksFor = {
+      '@type': 'Organization',
+      name: visibleExperience[0].organization,
+    };
+  }
+  if (visibleEducation.length > 0) {
+    personNode.alumniOf = visibleEducation.map((edu) => ({
+      '@type': 'EducationalOrganization',
+      name: edu.institution,
+    }));
+  }
+  if (visibleCertificates.length > 0) {
+    personNode.hasCredential = visibleCertificates.map((cert) => ({
+      '@type': 'EducationalOccupationalCredential',
+      name: cert.title,
+      description: cert.subtitle,
+    }));
+  }
+
+  const graph: Record<string, unknown>[] = [
+    personNode,
+    {
+      '@type': 'WebSite',
+      '@id': websiteId,
+      url: canonicalUrl,
+      name: title,
+      description,
+      author: { '@id': personId },
+      inLanguage: 'en',
+    },
+    {
+      '@type': 'ProfilePage',
+      '@id': profilePageId,
+      url: canonicalUrl,
+      name: title,
+      description,
+      isPartOf: { '@id': websiteId },
+      mainEntity: { '@id': personId },
+    },
+  ];
+
+  if (visibleProjects.length > 0) {
+    graph.push({
+      '@type': 'ItemList',
+      '@id': `${canonicalUrl}#projects`,
+      name: `${name} — Selected Projects`,
+      itemListElement: visibleProjects.slice(0, 12).map((proj, index) => {
+        const item: Record<string, unknown> = {
+          '@type': proj.repoUrl ? 'SoftwareSourceCode' : 'CreativeWork',
+          name: proj.title,
+          description: proj.summary,
+          creator: { '@id': personId },
+        };
+        if (proj.primaryLanguage) {
+          item.programmingLanguage = proj.primaryLanguage;
+        }
+        if (proj.stack.length > 0) {
+          item.keywords = proj.stack.join(', ');
+        }
+        if (proj.repoUrl) {
+          item.codeRepository = proj.repoUrl;
+          item.url = proj.repoUrl;
+        }
+        const projImage = toAbsoluteUrl(proj.imageUrl, origin);
+        if (projImage) {
+          item.image = projImage;
+        }
+        return {
+          '@type': 'ListItem',
+          position: index + 1,
+          item,
+        };
+      }),
+    });
+  }
+
+  return {
+    '@context': 'https://schema.org',
+    '@graph': graph,
+  };
+}
+
 export function buildPortfolioMetaTags(portfolio: PortfolioDatabase, origin: string): string {
   const name = portfolio.profile.name.trim() || 'Developer Portfolio';
   const role = portfolio.profile.role.trim();
-  const title = role ? `${name} — ${role}` : name;
-
-  const rawDescription = [portfolio.profile.heroHeadline, portfolio.profile.bio]
-    .map((s) => s?.trim())
-    .filter(Boolean)
-    .join(' · ');
-  const description =
-    rawDescription.length > 210 ? `${rawDescription.slice(0, 207).trimEnd()}...` : rawDescription;
+  const title = buildSeoTitle(portfolio);
+  const description = buildSeoDescription(portfolio);
+  const keywords = deriveSeoKeywords(portfolio);
 
   const canonicalUrl = `${origin.replace(/\/+$/, '')}/`;
   const fallbackProjectImage = portfolio.projects.find((p) => !p.hidden && p.imageUrl)?.imageUrl;
@@ -80,11 +298,23 @@ export function buildPortfolioMetaTags(portfolio: PortfolioDatabase, origin: str
   const imageAlt =
     portfolio.profile.heroImageAlt?.trim() || `${name}${role ? ` — ${role}` : ''}`;
 
+  const jsonLd = JSON.stringify(buildPortfolioStructuredData(portfolio, origin)).replace(
+    /</g,
+    '\\u003c'
+  );
+
   const lines: string[] = [
     `<title>${escapeHtmlText(title)}</title>`,
     `<link rel="canonical" href="${escapeHtmlAttr(canonicalUrl)}" />`,
+    `<link rel="alternate" type="text/plain" title="LLMs Context" href="${escapeHtmlAttr(`${canonicalUrl}llms.txt`)}" />`,
+    `<link rel="alternate" type="text/plain" title="LLM Context" href="${escapeHtmlAttr(`${canonicalUrl}llm.txt`)}" />`,
     `<meta name="description" content="${escapeHtmlAttr(description)}" />`,
-    `<meta property="og:type" content="website" />`,
+    ...(keywords.length > 0
+      ? [`<meta name="keywords" content="${escapeHtmlAttr(keywords.join(', '))}" />`]
+      : []),
+    `<meta name="author" content="${escapeHtmlAttr(name)}" />`,
+    `<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />`,
+    `<meta property="og:type" content="profile" />`,
     `<meta property="og:site_name" content="${escapeHtmlAttr(name)}" />`,
     `<meta property="og:url" content="${escapeHtmlAttr(canonicalUrl)}" />`,
     `<meta property="og:title" content="${escapeHtmlAttr(title)}" />`,
@@ -104,6 +334,8 @@ export function buildPortfolioMetaTags(portfolio: PortfolioDatabase, origin: str
   } else {
     lines.push(`<meta name="twitter:card" content="summary" />`);
   }
+
+  lines.push(`<script type="application/ld+json">${jsonLd}</script>`);
 
   return lines.join('\n    ');
 }

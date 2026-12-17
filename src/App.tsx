@@ -84,10 +84,18 @@ export default function App() {
   }, [portfolioData.layoutSettings]);
 
   useEffect(() => {
-    if (portfolioData.profile.name) {
-      document.title = `${portfolioData.profile.name} — ${portfolioData.profile.role} Portfolio`;
+    const customTitle = portfolioData.seo?.metaTitle?.trim();
+    const fallbackTitle = portfolioData.profile.name
+      ? `${portfolioData.profile.name} — ${portfolioData.profile.role}`
+      : 'Developer Portfolio';
+    document.title = customTitle || fallbackTitle;
+
+    const customDesc = portfolioData.seo?.metaDescription?.trim();
+    if (customDesc) {
+      const metaDesc = document.querySelector('meta[name="description"]');
+      if (metaDesc) metaDesc.setAttribute('content', customDesc);
     }
-  }, [portfolioData.profile.name, portfolioData.profile.role]);
+  }, [portfolioData.profile.name, portfolioData.profile.role, portfolioData.seo]);
 
   useEffect(() => {
     let active = true;

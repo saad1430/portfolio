@@ -9,11 +9,14 @@ import {
 } from '../src/data/portfolioData.ts';
 import {
   createInquiry,
+  deleteAuthSession,
   getStorageEngine,
   listInquiries,
+  readAuthSession,
   readPortfolio,
   readUploadedAsset,
   removeInquiry,
+  saveAuthSession,
   saveUploadedAsset,
   writePortfolio,
 } from './db.ts';
@@ -22,19 +25,22 @@ import {
   readBuiltHtmlTemplate,
   resolveRequestOrigin,
 } from './metaHtml.ts';
+import { buildLlmTxt, buildRobotsTxt, buildSitemapXml } from './seoFiles.ts';
 import {
   SESSION_COOKIE_NAME,
+  SESSION_TTL_MS,
   STATE_COOKIE_NAME,
   consumePendingGrant,
   createAdminSessionToken,
   createOAuthState,
   createPendingGrant,
   deleteAdminSession,
-  getAdminSession,
   getRedirectUri,
   isAllowedRequestOrigin,
   renderOAuthCallbackHtml,
+  sha256Hex,
   takePendingOAuthState,
+  verifyAdminSessionToken,
   verifyNonceHash,
   type OAuthAdminUser,
   type OAuthProvider,
@@ -72,36 +78,53 @@ function isSafeUrl(url: unknown, allowRelative = false): boolean {
   }
 }
 
-function getRequestSessionToken(req: Request): string | undefined {
+function getRequestSessionTokens(req: Request): string[] {
+  const tokens: string[] = [];
   const cookieToken = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
-  if (cookieToken && getAdminSession(cookieToken)) {
-    return cookieToken;
+  if (cookieToken) {
+    tokens.push(cookieToken);
   }
   const authHeader = req.headers.authorization;
   if (authHeader && authHeader.startsWith('Bearer ')) {
     const bearerToken = authHeader.slice('Bearer '.length).trim();
-    if (bearerToken && getAdminSession(bearerToken)) {
-      return bearerToken;
+    if (bearerToken && bearerToken !== cookieToken) {
+      tokens.push(bearerToken);
     }
   }
-  return undefined;
+  return tokens;
 }
 
-function getAuthenticatedUser(req: Request): OAuthAdminUser | null {
-  return getAdminSession(getRequestSessionToken(req));
+async function getAuthenticatedUser(req: Request): Promise<OAuthAdminUser | null> {
+  for (const token of getRequestSessionTokens(req)) {
+    const verification = verifyAdminSessionToken(token);
+    if (verification.status === 'valid') {
+      return verification.user;
+    }
+    if (verification.status === 'unverified_signature') {
+      const persistedUser = await readAuthSession(sha256Hex(token));
+      if (persistedUser) {
+        return persistedUser;
+      }
+    }
+  }
+  return null;
 }
 
-function requireAdmin(req: Request, res: Response, next: NextFunction): void {
+async function requireAdmin(req: Request, res: Response, next: NextFunction): Promise<void> {
   if (req.method !== 'GET' && !isAllowedRequestOrigin(req.headers.origin)) {
     res.status(403).json({ error: 'Forbidden request origin.' });
     return;
   }
-  const user = getAuthenticatedUser(req);
-  if (!user) {
-    res.status(401).json({ error: 'Login required.' });
-    return;
+  try {
+    const user = await getAuthenticatedUser(req);
+    if (!user) {
+      res.status(401).json({ error: 'Login required.' });
+      return;
+    }
+    next();
+  } catch (err) {
+    next(err);
   }
-  next();
 }
 
 function parseCsvEnv(envKey: string): string[] {
@@ -356,18 +379,82 @@ export function createApiApp(): Express {
     }
   });
 
-  app.get('/api/auth/status', (req, res) => {
-    const user = getAuthenticatedUser(req);
-    res.json({
-      authenticated: Boolean(user),
-      user,
-      providers: {
-        github: Boolean(process.env['GITHUB_CLIENT_ID'] && process.env['GITHUB_CLIENT_SECRET']),
-        google: Boolean(process.env['GOOGLE_CLIENT_ID'] && process.env['GOOGLE_CLIENT_SECRET']),
-      },
-      callbackUrl: getRedirectUri('/auth/callback'),
-      engine: getStorageEngine(),
-    });
+  app.get('/robots.txt', async (req, res) => {
+    try {
+      const portfolio = await readPortfolio().catch(() => DEFAULT_PORTFOLIO_DATA);
+      const body = buildRobotsTxt(portfolio, resolveRequestOrigin(req));
+      res
+        .status(200)
+        .setHeader('Content-Type', 'text/plain; charset=utf-8')
+        .setHeader('Cache-Control', 'public, max-age=300, s-maxage=300')
+        .send(body);
+    } catch (error) {
+      console.error('Failed to generate robots.txt:', error);
+      res.status(500).type('text/plain').send('User-agent: *\nAllow: /\n');
+    }
+  });
+
+  app.get(['/llm.txt', '/llms.txt'], async (req, res) => {
+    try {
+      const portfolio = await readPortfolio().catch(() => DEFAULT_PORTFOLIO_DATA);
+      const body = buildLlmTxt(portfolio, resolveRequestOrigin(req), false);
+      res
+        .status(200)
+        .setHeader('Content-Type', 'text/plain; charset=utf-8')
+        .setHeader('Cache-Control', 'no-cache, no-store, must-revalidate')
+        .send(body);
+    } catch (error) {
+      console.error('Failed to generate llm.txt:', error);
+      res.status(500).type('text/plain').send('# Portfolio context unavailable\n');
+    }
+  });
+
+  app.get('/llms-full.txt', async (req, res) => {
+    try {
+      const portfolio = await readPortfolio().catch(() => DEFAULT_PORTFOLIO_DATA);
+      const body = buildLlmTxt(portfolio, resolveRequestOrigin(req), true);
+      res
+        .status(200)
+        .setHeader('Content-Type', 'text/plain; charset=utf-8')
+        .setHeader('Cache-Control', 'no-cache, no-store, must-revalidate')
+        .send(body);
+    } catch (error) {
+      console.error('Failed to generate llms-full.txt:', error);
+      res.status(500).type('text/plain').send('# Portfolio context unavailable\n');
+    }
+  });
+
+  app.get('/sitemap.xml', (req, res) => {
+    try {
+      const xml = buildSitemapXml(resolveRequestOrigin(req));
+      res
+        .status(200)
+        .setHeader('Content-Type', 'application/xml; charset=utf-8')
+        .setHeader('Cache-Control', 'public, max-age=300, s-maxage=300')
+        .send(xml);
+    } catch (error) {
+      console.error('Failed to generate sitemap.xml:', error);
+      res.status(500).end();
+    }
+  });
+
+  app.get('/api/auth/status', async (req, res) => {
+    try {
+      const user = await getAuthenticatedUser(req);
+      res.json({
+        authenticated: Boolean(user),
+        user,
+        providers: {
+          github: Boolean(process.env['GITHUB_CLIENT_ID'] && process.env['GITHUB_CLIENT_SECRET']),
+          google: Boolean(process.env['GOOGLE_CLIENT_ID'] && process.env['GOOGLE_CLIENT_SECRET']),
+        },
+        callbackUrl: getRedirectUri('/auth/callback'),
+        engine: getStorageEngine(),
+      });
+    } catch (error) {
+      console.error('Failed to check auth status:', error);
+      res.status(500).json({ error: 'Unable to check authentication status.' });
+    }
   });
 
   app.get('/api/auth/url', (req, res) => {
@@ -502,9 +589,10 @@ export function createApiApp(): Express {
 
       if (stateNonceCookie) {
         const sessionToken = createAdminSessionToken(oauthUser);
+        await saveAuthSession(sha256Hex(sessionToken), oauthUser, Date.now() + SESSION_TTL_MS);
         res.cookie(SESSION_COOKIE_NAME, sessionToken, {
           ...BASE_COOKIE_OPTIONS,
-          maxAge: 7 * 24 * 60 * 60 * 1000,
+          maxAge: SESSION_TTL_MS,
         });
         res
           .type('html')
@@ -536,7 +624,7 @@ export function createApiApp(): Express {
     }
   });
 
-  app.post('/api/auth/complete', (req, res) => {
+  app.post('/api/auth/complete', async (req, res) => {
     if (!isAllowedRequestOrigin(req.headers.origin)) {
       res.status(403).json({ error: 'Forbidden origin.' });
       return;
@@ -551,19 +639,23 @@ export function createApiApp(): Express {
     }
 
     const sessionToken = createAdminSessionToken(user);
+    await saveAuthSession(sha256Hex(sessionToken), user, Date.now() + SESSION_TTL_MS);
     res.cookie(SESSION_COOKIE_NAME, sessionToken, {
       ...BASE_COOKIE_OPTIONS,
-      maxAge: 7 * 24 * 60 * 60 * 1000,
+      maxAge: SESSION_TTL_MS,
     });
     res.json({ authenticated: true, user, appToken: sessionToken });
   });
 
-  app.post('/api/auth/logout', (req, res) => {
+  app.post('/api/auth/logout', async (req, res) => {
     if (!isAllowedRequestOrigin(req.headers.origin)) {
       res.status(403).json({ error: 'Forbidden origin.' });
       return;
     }
-    deleteAdminSession(getRequestSessionToken(req));
+    for (const token of getRequestSessionTokens(req)) {
+      deleteAdminSession(token);
+      await deleteAuthSession(sha256Hex(token)).catch(() => {});
+    }
     res.clearCookie(SESSION_COOKIE_NAME, BASE_COOKIE_OPTIONS);
     res.json({ ok: true });
   });

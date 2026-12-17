@@ -4,7 +4,7 @@ export type OAuthProvider = 'github' | 'google';
 
 const STATE_TTL_MS = 10 * 60 * 1000; // 10 minutes
 const GRANT_TTL_MS = 2 * 60 * 1000; // 2 minutes
-const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+export const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 const MAX_TRACKED_IDS = 5000;
 
 export interface OAuthAdminUser {
@@ -216,12 +216,45 @@ export function createAdminSessionToken(user: OAuthAdminUser): string {
   } satisfies SignedSessionPayload);
 }
 
+export type SessionTokenVerification =
+  | { status: 'valid'; user: OAuthAdminUser }
+  | { status: 'invalid' }
+  | { status: 'unverified_signature' };
+
+export function verifyAdminSessionToken(token: string | undefined): SessionTokenVerification {
+  if (!token) return { status: 'invalid' };
+  const dotIndex = token.indexOf('.');
+  if (dotIndex <= 0 || dotIndex === token.length - 1) return { status: 'invalid' };
+  const encoded = token.slice(0, dotIndex);
+  const sig = token.slice(dotIndex + 1);
+  if (!encoded || !sig || sig.includes('.')) return { status: 'invalid' };
+
+  const expectedSig = crypto
+    .createHmac('sha256', SESSION_SIGNING_SECRET)
+    .update(encoded)
+    .digest('base64url');
+  const sigBuf = Buffer.from(sig);
+  const expectedBuf = Buffer.from(expectedSig);
+  if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
+    return { status: 'unverified_signature' };
+  }
+
+  let parsed: SignedSessionPayload | null = null;
+  try {
+    parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as SignedSessionPayload;
+  } catch {
+    return { status: 'invalid' };
+  }
+
+  if (!parsed || typeof parsed.jti !== 'string' || !parsed.u) return { status: 'invalid' };
+  if (typeof parsed.exp !== 'number' || parsed.exp <= Date.now()) return { status: 'invalid' };
+  if (revokedSessionJtis.has(parsed.jti)) return { status: 'invalid' };
+  return { status: 'valid', user: parsed.u };
+}
+
 export function getAdminSession(token: string | undefined): OAuthAdminUser | null {
-  const parsed = verifySignedPayload<SignedSessionPayload>(token);
-  if (!parsed || typeof parsed.jti !== 'string' || !parsed.u) return null;
-  if (typeof parsed.exp !== 'number' || parsed.exp <= Date.now()) return null;
-  if (revokedSessionJtis.has(parsed.jti)) return null;
-  return parsed.u;
+  const result = verifyAdminSessionToken(token);
+  return result.status === 'valid' ? result.user : null;
 }
 
 export function deleteAdminSession(token: string | undefined): void {
