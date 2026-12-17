@@ -18,6 +18,11 @@ import {
   writePortfolio,
 } from './db.ts';
 import {
+  injectPortfolioMeta,
+  readBuiltHtmlTemplate,
+  resolveRequestOrigin,
+} from './metaHtml.ts';
+import {
   SESSION_COOKIE_NAME,
   STATE_COOKIE_NAME,
   consumePendingGrant,
@@ -719,4 +724,34 @@ export function createApiApp(): Express {
   });
 
   return app;
+}
+
+export function attachProductionHtmlHandler(app: Express): void {
+  app.get(/.*/, async (req, res) => {
+    if (
+      req.path.startsWith('/api/') ||
+      req.path.startsWith('/auth/') ||
+      req.path.startsWith('/uploads/') ||
+      /\.[a-zA-Z0-9]{1,8}$/.test(req.path)
+    ) {
+      res.status(404).end();
+      return;
+    }
+
+    try {
+      const [template, portfolio] = await Promise.all([
+        readBuiltHtmlTemplate(),
+        readPortfolio().catch(() => DEFAULT_PORTFOLIO_DATA),
+      ]);
+      const html = injectPortfolioMeta(template, portfolio, resolveRequestOrigin(req));
+      res
+        .status(200)
+        .setHeader('Content-Type', 'text/html; charset=utf-8')
+        .setHeader('Cache-Control', 'no-cache, no-store, must-revalidate')
+        .send(html);
+    } catch (error) {
+      console.error('Failed to render portfolio HTML:', error);
+      res.status(500).send('Unable to load portfolio.');
+    }
+  });
 }
