@@ -1,6 +1,6 @@
-import crypto from 'crypto';
-import fs from 'fs/promises';
-import path from 'path';
+import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import { MongoClient } from 'mongodb';
 import mysql from 'mysql2/promise';
 import type { Pool, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
@@ -13,7 +13,11 @@ import {
 
 export type StorageEngine = 'mongodb' | 'mysql' | 'local-nosql';
 
-const DATA_DIR = path.resolve(process.cwd(), 'data');
+const IS_READONLY_FS = Boolean(process.env['VERCEL']);
+const DATA_DIR = IS_READONLY_FS
+  ? path.join('/tmp', 'saad-portfolio-data')
+  : path.resolve(process.cwd(), 'data');
+const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
 const PORTFOLIO_FILE = path.join(DATA_DIR, 'portfolio-db.json');
 const INQUIRIES_FILE = path.join(DATA_DIR, 'inquiries.json');
 const ADMIN_AUTH_FILE = path.join(DATA_DIR, 'admin-auth.json');
@@ -25,21 +29,25 @@ let externalFallbackActive = false;
 let fallbackLogged = false;
 
 export function getConfiguredEngine(): StorageEngine {
-  const forced = process.env.STORAGE_ENGINE?.trim().toLowerCase();
+  const forced = process.env['STORAGE_ENGINE']?.trim().toLowerCase();
   if (forced === 'local-nosql') return 'local-nosql';
-  if (forced === 'mongodb' && process.env.MONGODB_URI?.trim()) return 'mongodb';
-  if (forced === 'mysql' && process.env.MYSQL_HOST?.trim() && process.env.MYSQL_DATABASE?.trim()) {
+  if (forced === 'mongodb' && process.env['MONGODB_URI']?.trim()) return 'mongodb';
+  if (
+    forced === 'mysql' &&
+    process.env['MYSQL_HOST']?.trim() &&
+    process.env['MYSQL_DATABASE']?.trim()
+  ) {
     return 'mysql';
   }
 
-  if (process.env.MONGODB_URI && process.env.MONGODB_URI.trim().length > 0) {
+  if (process.env['MONGODB_URI'] && process.env['MONGODB_URI'].trim().length > 0) {
     return 'mongodb';
   }
   if (
-    process.env.MYSQL_HOST &&
-    process.env.MYSQL_HOST.trim().length > 0 &&
-    process.env.MYSQL_DATABASE &&
-    process.env.MYSQL_DATABASE.trim().length > 0
+    process.env['MYSQL_HOST'] &&
+    process.env['MYSQL_HOST'].trim().length > 0 &&
+    process.env['MYSQL_DATABASE'] &&
+    process.env['MYSQL_DATABASE'].trim().length > 0
   ) {
     return 'mysql';
   }
@@ -57,7 +65,7 @@ function activateLocalFallback(engine: StorageEngine, error: unknown): void {
     fallbackLogged = true;
     const msg = error instanceof Error ? error.message : String(error);
     console.warn(
-      `[db] Configured ${engine} database is unreachable (${msg}). Falling back to local NoSQL file storage in data/.`
+      `[db] Configured ${engine} database is unreachable (${msg}). Falling back to local NoSQL storage.`
     );
   }
   if (mysqlPool) {
@@ -85,7 +93,7 @@ async function withExternalFallback<T>(
 }
 
 async function getMongoDb() {
-  const uri = process.env.MONGODB_URI!.trim();
+  const uri = process.env['MONGODB_URI']!.trim();
   if (!mongoClientPromise) {
     const client = new MongoClient(uri, {
       serverSelectionTimeoutMS: 2500,
@@ -94,18 +102,18 @@ async function getMongoDb() {
     mongoClientPromise = client.connect();
   }
   const client = await mongoClientPromise;
-  const dbName = (process.env.MONGODB_DB_NAME || 'saad_portfolio').trim();
+  const dbName = (process.env['MONGODB_DB_NAME'] || 'saad_portfolio').trim();
   return client.db(dbName);
 }
 
 async function getMysqlPool(): Promise<Pool> {
   if (!mysqlPool) {
     mysqlPool = mysql.createPool({
-      host: process.env.MYSQL_HOST!.trim(),
-      port: Number(process.env.MYSQL_PORT) || 3306,
-      user: process.env.MYSQL_USER?.trim() || 'root',
-      password: process.env.MYSQL_PASSWORD || '',
-      database: process.env.MYSQL_DATABASE!.trim(),
+      host: process.env['MYSQL_HOST']!.trim(),
+      port: Number(process.env['MYSQL_PORT']) || 3306,
+      user: process.env['MYSQL_USER']?.trim() || 'root',
+      password: process.env['MYSQL_PASSWORD'] || '',
+      database: process.env['MYSQL_DATABASE']!.trim(),
       waitForConnections: true,
       connectionLimit: 5,
       connectTimeout: 2500,
@@ -128,6 +136,14 @@ async function getMysqlPool(): Promise<Pool> {
         subject VARCHAR(160) NOT NULL,
         message TEXT NOT NULL,
         submitted_at VARCHAR(64) NOT NULL,
+        created_at BIGINT NOT NULL
+      )
+    `);
+    await mysqlPool.execute(`
+      CREATE TABLE IF NOT EXISTS uploaded_assets (
+        filename VARCHAR(64) PRIMARY KEY,
+        mime VARCHAR(64) NOT NULL,
+        data_base64 LONGTEXT NOT NULL,
         created_at BIGINT NOT NULL
       )
     `);
@@ -327,6 +343,98 @@ export async function removeInquiry(id: string | 'all'): Promise<void> {
           INQUIRIES_FILE,
           current.filter((item) => item.id !== id)
         );
+      }
+    }
+  );
+}
+
+export async function saveUploadedAsset(
+  filename: string,
+  mime: string,
+  buffer: Buffer
+): Promise<void> {
+  const engine = getStorageEngine();
+  const dataBase64 = buffer.toString('base64');
+
+  return withExternalFallback(
+    engine,
+    async () => {
+      if (engine === 'mongodb') {
+        const db = await getMongoDb();
+        await db.collection<{ _id: string; mime: string; dataBase64: string; createdAt: number }>(
+          'uploaded_assets'
+        ).updateOne(
+          { _id: filename },
+          { $set: { mime, dataBase64, createdAt: Date.now() } },
+          { upsert: true }
+        );
+        return;
+      }
+
+      const pool = await getMysqlPool();
+      await pool.execute(
+        'INSERT INTO uploaded_assets (filename, mime, data_base64, created_at) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE mime = VALUES(mime), data_base64 = VALUES(data_base64)',
+        [filename, mime, dataBase64, Date.now()]
+      );
+    },
+    async () => {
+      await fs.mkdir(UPLOAD_DIR, { recursive: true });
+      const targetPath = path.resolve(UPLOAD_DIR, filename);
+      if (!targetPath.startsWith(UPLOAD_DIR + path.sep)) {
+        throw new Error('Invalid upload path.');
+      }
+      await fs.writeFile(targetPath, buffer);
+    }
+  );
+}
+
+export async function readUploadedAsset(
+  filename: string
+): Promise<{ mime: string; buffer: Buffer } | null> {
+  const ext = path.extname(filename).toLowerCase();
+  const fallbackMime =
+    ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg';
+
+  const engine = getStorageEngine();
+
+  return withExternalFallback(
+    engine,
+    async () => {
+      if (engine === 'mongodb') {
+        const db = await getMongoDb();
+        const doc = await db
+          .collection<{ _id: string; mime: string; dataBase64: string }>('uploaded_assets')
+          .findOne({ _id: filename });
+        if (!doc) return null;
+        return {
+          mime: doc.mime || fallbackMime,
+          buffer: Buffer.from(doc.dataBase64, 'base64'),
+        };
+      }
+
+      const pool = await getMysqlPool();
+      const [rows] = await pool.execute<RowDataPacket[]>(
+        'SELECT mime, data_base64 AS dataBase64 FROM uploaded_assets WHERE filename = ?',
+        [filename]
+      );
+      if (rows.length === 0 || typeof rows[0].dataBase64 !== 'string') {
+        return null;
+      }
+      return {
+        mime: String(rows[0].mime || fallbackMime),
+        buffer: Buffer.from(rows[0].dataBase64, 'base64'),
+      };
+    },
+    async () => {
+      const targetPath = path.resolve(UPLOAD_DIR, filename);
+      if (!targetPath.startsWith(UPLOAD_DIR + path.sep)) {
+        return null;
+      }
+      try {
+        const buffer = await fs.readFile(targetPath);
+        return { mime: fallbackMime, buffer };
+      } catch {
+        return null;
       }
     }
   );

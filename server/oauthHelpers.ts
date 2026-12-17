@@ -4,10 +4,8 @@ export type OAuthProvider = 'github' | 'google';
 
 const STATE_TTL_MS = 10 * 60 * 1000; // 10 minutes
 const GRANT_TTL_MS = 2 * 60 * 1000; // 2 minutes
-const MAX_PENDING_STATES = 1000;
-const MAX_PENDING_GRANTS = 500;
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
-const MAX_SESSIONS = 5000;
+const MAX_TRACKED_IDS = 5000;
 
 export interface OAuthAdminUser {
   provider: OAuthProvider;
@@ -23,36 +21,112 @@ export interface PendingStateEntry {
   expiresAt: number;
 }
 
-interface PendingGrantEntry {
-  nonceHash: string;
-  user: OAuthAdminUser;
-  expiresAt: number;
+interface SignedStatePayload {
+  id: string;
+  p: OAuthProvider;
+  nh: string;
+  exp: number;
 }
 
-interface SessionEntry {
-  user: OAuthAdminUser;
-  expiresAt: number;
+interface SignedGrantPayload {
+  id: string;
+  nh: string;
+  u: OAuthAdminUser;
+  exp: number;
+}
+
+interface SignedSessionPayload {
+  jti: string;
+  u: OAuthAdminUser;
+  exp: number;
 }
 
 const globalStore = globalThis as typeof globalThis & {
-  __oauthPendingStates?: Map<string, PendingStateEntry>;
-  __oauthPendingGrants?: Map<string, PendingGrantEntry>;
-  __oauthSessions?: Map<string, SessionEntry>;
+  __oauthUsedStateIds?: Set<string>;
+  __oauthUsedGrantIds?: Set<string>;
+  __oauthRevokedSessionJtis?: Set<string>;
   __appSessionSecret?: string;
 };
 
-const pendingStates = (globalStore.__oauthPendingStates ??= new Map());
-const pendingGrants = (globalStore.__oauthPendingGrants ??= new Map());
-const sessions = (globalStore.__oauthSessions ??= new Map());
+const usedStateIds = (globalStore.__oauthUsedStateIds ??= new Set());
+const usedGrantIds = (globalStore.__oauthUsedGrantIds ??= new Set());
+const revokedSessionJtis = (globalStore.__oauthRevokedSessionJtis ??= new Set());
 const SESSION_SIGNING_SECRET = (globalStore.__appSessionSecret ??=
   process.env['SESSION_SECRET']?.trim() || crypto.randomBytes(32).toString('hex'));
 
 export const STATE_COOKIE_NAME = 'oauth_state_nonce';
 export const SESSION_COOKIE_NAME = 'oauth_session';
 
+function rememberBounded(set: Set<string>, id: string): void {
+  if (set.size >= MAX_TRACKED_IDS) {
+    const oldest = set.values().next().value;
+    if (oldest) set.delete(oldest);
+  }
+  set.add(id);
+}
+
+function signPayload(payload: object): string {
+  const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', SESSION_SIGNING_SECRET)
+    .update(encoded)
+    .digest('base64url');
+  return `${encoded}.${sig}`;
+}
+
+function verifySignedPayload<T>(token: string | undefined): T | null {
+  if (!token) return null;
+  const dotIndex = token.indexOf('.');
+  if (dotIndex <= 0 || dotIndex === token.length - 1) return null;
+  const encoded = token.slice(0, dotIndex);
+  const sig = token.slice(dotIndex + 1);
+  if (!encoded || !sig || sig.includes('.')) return null;
+
+  const expectedSig = crypto
+    .createHmac('sha256', SESSION_SIGNING_SECRET)
+    .update(encoded)
+    .digest('base64url');
+  const sigBuf = Buffer.from(sig);
+  const expectedBuf = Buffer.from(expectedSig);
+  if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
+    return null;
+  }
+
+  try {
+    return JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as T;
+  } catch {
+    return null;
+  }
+}
+
 export function getAppUrl(): string {
-  const raw = process.env['APP_URL'] || 'http://localhost:3000';
-  return raw.replace(/\/+$/, '');
+  const explicit = process.env['APP_URL']?.trim();
+  if (explicit) return explicit.replace(/\/+$/, '');
+
+  const vercelProd = process.env['VERCEL_PROJECT_PRODUCTION_URL']?.trim();
+  if (vercelProd) {
+    return `https://${vercelProd.replace(/^https?:\/\//, '').replace(/\/+$/, '')}`;
+  }
+
+  const vercelPreview = process.env['VERCEL_URL']?.trim();
+  if (vercelPreview) {
+    return `https://${vercelPreview.replace(/^https?:\/\//, '').replace(/\/+$/, '')}`;
+  }
+
+  return 'http://localhost:3000';
+}
+
+export function getAllowedOrigins(): string[] {
+  const origins = new Set<string>([new URL(getAppUrl()).origin]);
+  const vercelProd = process.env['VERCEL_PROJECT_PRODUCTION_URL']?.trim();
+  if (vercelProd) {
+    origins.add(`https://${vercelProd.replace(/^https?:\/\//, '').replace(/\/+$/, '')}`);
+  }
+  const vercelPreview = process.env['VERCEL_URL']?.trim();
+  if (vercelPreview) {
+    origins.add(`https://${vercelPreview.replace(/^https?:\/\//, '').replace(/\/+$/, '')}`);
+  }
+  return Array.from(origins);
 }
 
 export function getExpectedOrigin(): string {
@@ -60,7 +134,8 @@ export function getExpectedOrigin(): string {
 }
 
 export function isAllowedRequestOrigin(originHeader: string | undefined): boolean {
-  return Boolean(originHeader && originHeader === getExpectedOrigin());
+  if (!originHeader) return false;
+  return getAllowedOrigins().includes(originHeader);
 }
 
 export function getRedirectUri(callbackPath = '/auth/callback'): string {
@@ -79,51 +154,40 @@ export function verifyNonceHash(nonce: string | undefined, expectedHash: string)
 }
 
 export function createOAuthState(provider: OAuthProvider): { state: string; nonce: string } {
-  const now = Date.now();
-  for (const [key, entry] of pendingStates.entries()) {
-    if (entry.expiresAt <= now) pendingStates.delete(key);
-  }
-  while (pendingStates.size >= MAX_PENDING_STATES) {
-    const oldestKey = pendingStates.keys().next().value;
-    if (!oldestKey) break;
-    pendingStates.delete(oldestKey);
-  }
-  const state = crypto.randomBytes(32).toString('hex');
+  const id = crypto.randomBytes(16).toString('hex');
   const nonce = crypto.randomBytes(32).toString('hex');
-  pendingStates.set(state, {
-    nonceHash: sha256Hex(nonce),
-    provider,
-    expiresAt: now + STATE_TTL_MS,
-  });
+  const state = signPayload({
+    id,
+    p: provider,
+    nh: sha256Hex(nonce),
+    exp: Date.now() + STATE_TTL_MS,
+  } satisfies SignedStatePayload);
   return { state, nonce };
 }
 
 export function takePendingOAuthState(incomingState: string | undefined): PendingStateEntry | null {
-  if (!incomingState) return null;
-  const entry = pendingStates.get(incomingState);
-  if (!entry) return null;
-  pendingStates.delete(incomingState); // Single-use
-  if (entry.expiresAt <= Date.now()) return null;
-  return entry;
+  const parsed = verifySignedPayload<SignedStatePayload>(incomingState);
+  if (!parsed || typeof parsed.id !== 'string' || typeof parsed.nh !== 'string') return null;
+  if (parsed.p !== 'github' && parsed.p !== 'google') return null;
+  if (typeof parsed.exp !== 'number' || parsed.exp <= Date.now()) return null;
+  if (usedStateIds.has(parsed.id)) return null;
+
+  rememberBounded(usedStateIds, parsed.id);
+  return {
+    nonceHash: parsed.nh,
+    provider: parsed.p,
+    expiresAt: parsed.exp,
+  };
 }
 
 export function createPendingGrant(nonceHash: string, user: OAuthAdminUser): string {
-  const now = Date.now();
-  for (const [key, entry] of pendingGrants.entries()) {
-    if (entry.expiresAt <= now) pendingGrants.delete(key);
-  }
-  while (pendingGrants.size >= MAX_PENDING_GRANTS) {
-    const oldestKey = pendingGrants.keys().next().value;
-    if (!oldestKey) break;
-    pendingGrants.delete(oldestKey);
-  }
-  const grantId = crypto.randomBytes(32).toString('hex');
-  pendingGrants.set(grantId, {
-    nonceHash,
-    user,
-    expiresAt: now + GRANT_TTL_MS,
-  });
-  return grantId;
+  const id = crypto.randomBytes(16).toString('hex');
+  return signPayload({
+    id,
+    nh: nonceHash,
+    u: user,
+    exp: Date.now() + GRANT_TTL_MS,
+  } satisfies SignedGrantPayload);
 }
 
 export function consumePendingGrant(
@@ -131,65 +195,40 @@ export function consumePendingGrant(
   nonce: string | undefined
 ): OAuthAdminUser | null {
   if (!grantId || !nonce) return null;
-  const entry = pendingGrants.get(grantId);
-  if (!entry) return null;
-  pendingGrants.delete(grantId); // Single-use
-  if (entry.expiresAt <= Date.now()) return null;
-  if (!verifyNonceHash(nonce, entry.nonceHash)) return null;
-  return entry.user;
-}
-
-export function saveAdminSession(sessionId: string, user: OAuthAdminUser): void {
-  const now = Date.now();
-  for (const [key, entry] of sessions.entries()) {
-    if (entry.expiresAt <= now) sessions.delete(key);
-  }
-  while (sessions.size >= MAX_SESSIONS) {
-    const oldestKey = sessions.keys().next().value;
-    if (!oldestKey) break;
-    sessions.delete(oldestKey);
-  }
-  sessions.set(sessionId, { user, expiresAt: now + SESSION_TTL_MS });
-}
-
-export function getAdminSession(sessionId: string | undefined): OAuthAdminUser | null {
-  if (!sessionId) return null;
-  const entry = sessions.get(sessionId);
-  if (!entry) return null;
-  if (entry.expiresAt <= Date.now()) {
-    sessions.delete(sessionId);
+  const parsed = verifySignedPayload<SignedGrantPayload>(grantId);
+  if (!parsed || typeof parsed.id !== 'string' || typeof parsed.nh !== 'string' || !parsed.u) {
     return null;
   }
-  return entry.user;
+  if (typeof parsed.exp !== 'number' || parsed.exp <= Date.now()) return null;
+  if (usedGrantIds.has(parsed.id)) return null;
+  if (!verifyNonceHash(nonce, parsed.nh)) return null;
+
+  rememberBounded(usedGrantIds, parsed.id);
+  return parsed.u;
 }
 
-export function deleteAdminSession(sessionId: string | undefined): void {
-  if (sessionId) sessions.delete(sessionId);
+export function createAdminSessionToken(user: OAuthAdminUser): string {
+  const jti = crypto.randomBytes(16).toString('hex');
+  return signPayload({
+    jti,
+    u: user,
+    exp: Date.now() + SESSION_TTL_MS,
+  } satisfies SignedSessionPayload);
 }
 
-export function signAppToken(sessionId: string): string {
-  const sig = crypto
-    .createHmac('sha256', SESSION_SIGNING_SECRET)
-    .update(sessionId)
-    .digest('base64url');
-  return `${sessionId}.${sig}`;
+export function getAdminSession(token: string | undefined): OAuthAdminUser | null {
+  const parsed = verifySignedPayload<SignedSessionPayload>(token);
+  if (!parsed || typeof parsed.jti !== 'string' || !parsed.u) return null;
+  if (typeof parsed.exp !== 'number' || parsed.exp <= Date.now()) return null;
+  if (revokedSessionJtis.has(parsed.jti)) return null;
+  return parsed.u;
 }
 
-export function verifyAppToken(token: string | undefined): string | null {
-  if (!token) return null;
-  const parts = token.split('.');
-  if (parts.length !== 2) return null;
-  const [sessionId, sig] = parts;
-  if (!sessionId || !sig) return null;
-  const expectedSig = crypto
-    .createHmac('sha256', SESSION_SIGNING_SECRET)
-    .update(sessionId)
-    .digest('base64url');
-  const sigBuf = Buffer.from(sig);
-  const expectedBuf = Buffer.from(expectedSig);
-  if (sigBuf.length !== expectedBuf.length) return null;
-  if (!crypto.timingSafeEqual(sigBuf, expectedBuf)) return null;
-  return sessionId;
+export function deleteAdminSession(token: string | undefined): void {
+  const parsed = verifySignedPayload<SignedSessionPayload>(token);
+  if (parsed?.jti) {
+    rememberBounded(revokedSessionJtis, parsed.jti);
+  }
 }
 
 export type CallbackHtmlPayload =
