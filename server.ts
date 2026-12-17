@@ -1,0 +1,769 @@
+import 'dotenv/config';
+import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import cookieParser from 'cookie-parser';
+import express, { type NextFunction, type Request, type Response } from 'express';
+import {
+  DEFAULT_PORTFOLIO_DATA,
+  normalizePortfolioData,
+  type PortfolioDatabase,
+  type SubmittedInquiry,
+} from './src/data/portfolioData.ts';
+import {
+  createInquiry,
+  getStorageEngine,
+  listInquiries,
+  readPortfolio,
+  removeInquiry,
+  writePortfolio,
+} from './server/db.ts';
+import {
+  SESSION_COOKIE_NAME,
+  STATE_COOKIE_NAME,
+  consumePendingGrant,
+  createOAuthState,
+  createPendingGrant,
+  deleteAdminSession,
+  getAdminSession,
+  getRedirectUri,
+  isAllowedRequestOrigin,
+  renderOAuthCallbackHtml,
+  saveAdminSession,
+  signAppToken,
+  takePendingOAuthState,
+  verifyAppToken,
+  verifyNonceHash,
+  type OAuthAdminUser,
+  type OAuthProvider,
+} from './server/oauthHelpers.ts';
+
+const PORT = Number(process.env['PORT']) || 3000;
+const UPLOAD_DIR = path.resolve(process.cwd(), 'data', 'uploads');
+
+const BASE_COOKIE_OPTIONS = {
+  httpOnly: true,
+  secure: true,
+  sameSite: 'none' as const,
+  path: '/',
+};
+
+const STATE_COOKIE_BASE = {
+  httpOnly: true,
+  secure: true,
+  sameSite: 'none' as const,
+  path: '/auth/callback',
+};
+
+function isSafeUrl(url: unknown, allowRelative = false): boolean {
+  if (typeof url !== 'string') return false;
+  const trimmed = url.trim();
+  if (!trimmed) return true;
+  if (allowRelative && trimmed.startsWith('/') && !trimmed.startsWith('//')) return true;
+  try {
+    const parsed = new URL(trimmed);
+    return (
+      parsed.protocol === 'https:' ||
+      parsed.protocol === 'http:' ||
+      parsed.protocol === 'mailto:' ||
+      parsed.protocol === 'tel:'
+    );
+  } catch {
+    return false;
+  }
+}
+
+function getRequestSessionId(req: Request): string | undefined {
+  const cookieSid = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
+  if (cookieSid && getAdminSession(cookieSid)) {
+    return cookieSid;
+  }
+  const authHeader = req.headers.authorization;
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    const verifiedSid = verifyAppToken(authHeader.slice('Bearer '.length).trim());
+    if (verifiedSid && getAdminSession(verifiedSid)) {
+      return verifiedSid;
+    }
+  }
+  return undefined;
+}
+
+function getAuthenticatedUser(req: Request): OAuthAdminUser | null {
+  return getAdminSession(getRequestSessionId(req));
+}
+
+function requireAdmin(req: Request, res: Response, next: NextFunction): void {
+  if (req.method !== 'GET' && !isAllowedRequestOrigin(req.headers.origin)) {
+    res.status(403).json({ error: 'Forbidden request origin.' });
+    return;
+  }
+  const user = getAuthenticatedUser(req);
+  if (!user) {
+    res.status(401).json({ error: 'Login required.' });
+    return;
+  }
+  next();
+}
+
+function parseCsvEnv(envKey: string): string[] {
+  const raw = process.env[envKey];
+  if (!raw) return [];
+  return raw
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+}
+
+async function isAuthorizedOwner(user: OAuthAdminUser): Promise<boolean> {
+  const portfolio = await readPortfolio().catch(() => DEFAULT_PORTFOLIO_DATA);
+
+  if (user.provider === 'github') {
+    const envLogins = parseCsvEnv('ADMIN_GITHUB_LOGIN');
+    const allowedLogins =
+      envLogins.length > 0
+        ? envLogins
+        : [portfolio.profile.login.trim().toLowerCase()].filter(Boolean);
+    if (allowedLogins.includes(user.handle.toLowerCase())) {
+      return true;
+    }
+    const envEmails = parseCsvEnv('ADMIN_GOOGLE_EMAIL');
+    const allowedEmails =
+      envEmails.length > 0
+        ? envEmails
+        : [portfolio.profile.email.trim().toLowerCase(), 'chalbhaag.420@gmail.com'].filter(Boolean);
+    return Boolean(user.email && allowedEmails.includes(user.email.toLowerCase()));
+  }
+
+  const envEmails = parseCsvEnv('ADMIN_GOOGLE_EMAIL');
+  const allowedEmails =
+    envEmails.length > 0
+      ? envEmails
+      : [portfolio.profile.email.trim().toLowerCase(), 'chalbhaag.420@gmail.com'].filter(Boolean);
+  return Boolean(user.email && allowedEmails.includes(user.email.toLowerCase()));
+}
+
+function detectImageType(buffer: Buffer): { ext: string; mime: string } | null {
+  if (buffer.length < 12) return null;
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (
+    buffer[0] === 0x89 &&
+    buffer[1] === 0x50 &&
+    buffer[2] === 0x4e &&
+    buffer[3] === 0x47
+  ) {
+    return { ext: 'png', mime: 'image/png' };
+  }
+  // JPEG: FF D8 FF
+  if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
+    return { ext: 'jpg', mime: 'image/jpeg' };
+  }
+  // WEBP: RIFF....WEBP
+  if (
+    buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    buffer.subarray(8, 12).toString('ascii') === 'WEBP'
+  ) {
+    return { ext: 'webp', mime: 'image/webp' };
+  }
+  return null;
+}
+
+function validatePortfolioPayload(body: unknown): PortfolioDatabase | null {
+  if (!body || typeof body !== 'object') return null;
+  const candidate = body as PortfolioDatabase;
+
+  if (!candidate.profile || typeof candidate.profile !== 'object') return null;
+  if (
+    typeof candidate.profile.name !== 'string' ||
+    !candidate.profile.name.trim() ||
+    candidate.profile.name.length > 120
+  ) {
+    return null;
+  }
+
+  const p = candidate.profile;
+  if (
+    !isSafeUrl(p.profileUrl) ||
+    !isSafeUrl(p.linkedinUrl) ||
+    !isSafeUrl(p.cvPdfUrl, true) ||
+    !isSafeUrl(p.heroImageUrl, true)
+  ) {
+    return null;
+  }
+
+  if (
+    !Array.isArray(candidate.projects) ||
+    !Array.isArray(candidate.experience) ||
+    !Array.isArray(candidate.education) ||
+    !Array.isArray(candidate.certificates) ||
+    !Array.isArray(candidate.skillGroups) ||
+    !Array.isArray(candidate.contactChannels)
+  ) {
+    return null;
+  }
+
+  if (candidate.projects.length > 60) return null;
+  for (const proj of candidate.projects) {
+    if (!proj || typeof proj.title !== 'string' || !proj.title.trim()) return null;
+    if (proj.repoUrl && !isSafeUrl(proj.repoUrl)) return null;
+    if (proj.imageUrl && !isSafeUrl(proj.imageUrl, true)) return null;
+  }
+
+  for (const ch of candidate.contactChannels) {
+    if (!ch || typeof ch.label !== 'string' || !isSafeUrl(ch.href)) return null;
+  }
+
+  return normalizePortfolioData(candidate);
+}
+
+async function exchangeGitHubCode(code: string, redirectUri: string): Promise<OAuthAdminUser> {
+  const clientId = process.env['GITHUB_CLIENT_ID'] || '';
+  const clientSecret = process.env['GITHUB_CLIENT_SECRET'] || '';
+
+  const tokenResp = await fetch('https://github.com/login/oauth/access_token', {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/x-www-form-urlencoded',
+    },
+    body: new URLSearchParams({
+      grant_type: 'authorization_code',
+      client_id: clientId,
+      client_secret: clientSecret,
+      code,
+      redirect_uri: redirectUri,
+    }),
+  });
+
+  const tokenData = (await tokenResp.json()) as { access_token?: string; error?: string };
+  if (!tokenResp.ok || !tokenData.access_token) {
+    throw new Error(tokenData.error || 'GitHub token exchange failed.');
+  }
+
+  const userResp = await fetch('https://api.github.com/user', {
+    headers: {
+      Accept: 'application/vnd.github+json',
+      Authorization: `Bearer ${tokenData.access_token}`,
+      'User-Agent': 'saad-portfolio-oauth',
+    },
+  });
+  if (!userResp.ok) {
+    throw new Error('Unable to fetch GitHub profile.');
+  }
+  const ghUser = (await userResp.json()) as {
+    login?: string;
+    name?: string | null;
+    email?: string | null;
+    avatar_url?: string;
+  };
+  if (!ghUser.login) {
+    throw new Error('GitHub user profile missing username.');
+  }
+
+  let primaryEmail = ghUser.email || '';
+  if (!primaryEmail) {
+    const emailResp = await fetch('https://api.github.com/user/emails', {
+      headers: {
+        Accept: 'application/vnd.github+json',
+        Authorization: `Bearer ${tokenData.access_token}`,
+        'User-Agent': 'saad-portfolio-oauth',
+      },
+    });
+    if (emailResp.ok) {
+      const emails = (await emailResp.json()) as {
+        email: string;
+        primary: boolean;
+        verified: boolean;
+      }[];
+      const verifiedPrimary =
+        emails.find((e) => e.primary && e.verified) || emails.find((e) => e.verified);
+      if (verifiedPrimary) primaryEmail = verifiedPrimary.email;
+    }
+  }
+
+  return {
+    provider: 'github',
+    name: ghUser.name || ghUser.login,
+    handle: ghUser.login,
+    email: primaryEmail,
+    avatarUrl: ghUser.avatar_url,
+  };
+}
+
+async function exchangeGoogleCode(code: string, redirectUri: string): Promise<OAuthAdminUser> {
+  const clientId = process.env['GOOGLE_CLIENT_ID'] || '';
+  const clientSecret = process.env['GOOGLE_CLIENT_SECRET'] || '';
+
+  const tokenResp = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/x-www-form-urlencoded',
+    },
+    body: new URLSearchParams({
+      grant_type: 'authorization_code',
+      client_id: clientId,
+      client_secret: clientSecret,
+      code,
+      redirect_uri: redirectUri,
+    }),
+  });
+
+  const tokenData = (await tokenResp.json()) as { access_token?: string; error?: string };
+  if (!tokenResp.ok || !tokenData.access_token) {
+    throw new Error(tokenData.error || 'Google token exchange failed.');
+  }
+
+  const profileResp = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {
+    headers: {
+      Authorization: `Bearer ${tokenData.access_token}`,
+    },
+  });
+  if (!profileResp.ok) {
+    throw new Error('Unable to fetch Google profile.');
+  }
+  const profile = (await profileResp.json()) as {
+    email?: string;
+    email_verified?: boolean;
+    name?: string;
+    picture?: string;
+  };
+  if (!profile.email || !profile.email_verified) {
+    throw new Error('Google account email is not verified.');
+  }
+
+  return {
+    provider: 'google',
+    name: profile.name || profile.email,
+    handle: profile.email.split('@')[0],
+    email: profile.email,
+    avatarUrl: profile.picture,
+  };
+}
+
+async function startServer() {
+  const app = express();
+  app.set('trust proxy', 1);
+  app.use(cookieParser());
+  app.use(express.json({ limit: '6mb' }));
+
+  app.get('/api/health', (_req, res) => {
+    res.json({ ok: true, engine: getStorageEngine() });
+  });
+
+  app.get('/api/portfolio', async (_req, res) => {
+    try {
+      const portfolio = await readPortfolio();
+      res.json({ portfolio, engine: getStorageEngine() });
+    } catch (error) {
+      console.error('Failed to read portfolio:', error);
+      res.status(500).json({ error: 'Unable to load portfolio content.' });
+    }
+  });
+
+  // OAuth Login Status
+  app.get('/api/auth/status', (req, res) => {
+    const user = getAuthenticatedUser(req);
+    res.json({
+      authenticated: Boolean(user),
+      user,
+      providers: {
+        github: Boolean(process.env['GITHUB_CLIENT_ID'] && process.env['GITHUB_CLIENT_SECRET']),
+        google: Boolean(process.env['GOOGLE_CLIENT_ID'] && process.env['GOOGLE_CLIENT_SECRET']),
+      },
+      callbackUrl: getRedirectUri('/auth/callback'),
+      engine: getStorageEngine(),
+    });
+  });
+
+  // OAuth Start URL
+  app.get('/api/auth/url', (req, res) => {
+    const rawProvider = typeof req.query['provider'] === 'string' ? req.query['provider'] : '';
+    const provider: OAuthProvider | null =
+      rawProvider === 'github' || rawProvider === 'google' ? rawProvider : null;
+
+    if (!provider) {
+      res.status(400).json({ error: 'Specify provider=github or provider=google.' });
+      return;
+    }
+
+    const redirectUri = getRedirectUri('/auth/callback');
+
+    if (provider === 'github') {
+      const clientId = process.env['GITHUB_CLIENT_ID'];
+      const clientSecret = process.env['GITHUB_CLIENT_SECRET'];
+      if (!clientId || !clientSecret) {
+        res.status(400).json({
+          error:
+            'GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET are not configured in Settings > Secrets.',
+        });
+        return;
+      }
+
+      const { state, nonce } = createOAuthState('github');
+      res.cookie(STATE_COOKIE_NAME, nonce, {
+        ...STATE_COOKIE_BASE,
+        maxAge: 10 * 60 * 1000,
+      });
+
+      const params = new URLSearchParams({
+        client_id: clientId,
+        redirect_uri: redirectUri,
+        response_type: 'code',
+        scope: 'read:user user:email',
+        state,
+      });
+      res.json({
+        url: `https://github.com/login/oauth/authorize?${params.toString()}`,
+        clientNonce: nonce,
+      });
+      return;
+    }
+
+    const googleClientId = process.env['GOOGLE_CLIENT_ID'];
+    const googleClientSecret = process.env['GOOGLE_CLIENT_SECRET'];
+    if (!googleClientId || !googleClientSecret) {
+      res.status(400).json({
+        error:
+          'GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are not configured in Settings > Secrets.',
+      });
+      return;
+    }
+
+    const { state, nonce } = createOAuthState('google');
+    res.cookie(STATE_COOKIE_NAME, nonce, {
+      ...STATE_COOKIE_BASE,
+      maxAge: 10 * 60 * 1000,
+    });
+
+    const params = new URLSearchParams({
+      client_id: googleClientId,
+      redirect_uri: redirectUri,
+      response_type: 'code',
+      scope: 'openid email profile',
+      prompt: 'select_account',
+      state,
+    });
+    res.json({
+      url: `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`,
+      clientNonce: nonce,
+    });
+  });
+
+  // OAuth Callback (both with and without trailing slash)
+  app.get(['/auth/callback', '/auth/callback/'], async (req, res) => {
+    const error = typeof req.query['error'] === 'string' ? req.query['error'] : undefined;
+    const errorDesc =
+      typeof req.query['error_description'] === 'string'
+        ? req.query['error_description']
+        : undefined;
+    const code = typeof req.query['code'] === 'string' ? req.query['code'] : undefined;
+    const state = typeof req.query['state'] === 'string' ? req.query['state'] : undefined;
+    const stateNonceCookie = req.cookies?.[STATE_COOKIE_NAME] as string | undefined;
+
+    res.clearCookie(STATE_COOKIE_NAME, STATE_COOKIE_BASE);
+
+    if (error || !code) {
+      const msg = errorDesc || error || 'Missing authorization code.';
+      res
+        .status(400)
+        .type('html')
+        .send(renderOAuthCallbackHtml({ type: 'OAUTH_AUTH_ERROR', error: msg }, msg));
+      return;
+    }
+
+    const pendingEntry = takePendingOAuthState(state);
+    if (!pendingEntry) {
+      const msg = 'Invalid or expired OAuth state. Please click Login and try again.';
+      res
+        .status(400)
+        .type('html')
+        .send(renderOAuthCallbackHtml({ type: 'OAUTH_AUTH_ERROR', error: msg }, msg));
+      return;
+    }
+
+    if (stateNonceCookie && !verifyNonceHash(stateNonceCookie, pendingEntry.nonceHash)) {
+      const msg = 'OAuth state verification mismatch.';
+      res
+        .status(400)
+        .type('html')
+        .send(renderOAuthCallbackHtml({ type: 'OAUTH_AUTH_ERROR', error: msg }, msg));
+      return;
+    }
+
+    try {
+      const redirectUri = getRedirectUri('/auth/callback');
+      const oauthUser =
+        pendingEntry.provider === 'github'
+          ? await exchangeGitHubCode(code, redirectUri)
+          : await exchangeGoogleCode(code, redirectUri);
+
+      const authorized = await isAuthorizedOwner(oauthUser);
+      if (!authorized) {
+        const msg = 'This account is not authorized to manage this portfolio.';
+        res
+          .status(403)
+          .type('html')
+          .send(renderOAuthCallbackHtml({ type: 'OAUTH_AUTH_ERROR', error: msg }, msg));
+        return;
+      }
+
+      if (stateNonceCookie) {
+        const sessionId = crypto.randomBytes(32).toString('hex');
+        saveAdminSession(sessionId, oauthUser);
+        const appToken = signAppToken(sessionId);
+        res.cookie(SESSION_COOKIE_NAME, sessionId, {
+          ...BASE_COOKIE_OPTIONS,
+          maxAge: 7 * 24 * 60 * 60 * 1000,
+        });
+        res
+          .type('html')
+          .send(
+            renderOAuthCallbackHtml(
+              { type: 'OAUTH_AUTH_SUCCESS', appToken },
+              'Authentication successful. This window will close automatically.'
+            )
+          );
+        return;
+      }
+
+      // Third-party state cookie was blocked inside cross-origin iframe:
+      // Finish login only when opener proves possession of the single-use clientNonce.
+      const grantId = createPendingGrant(pendingEntry.nonceHash, oauthUser);
+      res
+        .type('html')
+        .send(
+          renderOAuthCallbackHtml(
+            { type: 'OAUTH_COMPLETE_WITH_NONCE', grantId },
+            'Completing authentication with your app window...'
+          )
+        );
+    } catch (err) {
+      console.error('OAuth callback error:', err);
+      const msg = err instanceof Error ? err.message : 'Authentication exchange failed.';
+      res
+        .status(500)
+        .type('html')
+        .send(renderOAuthCallbackHtml({ type: 'OAUTH_AUTH_ERROR', error: msg }, msg));
+    }
+  });
+
+  app.post('/api/auth/complete', (req, res) => {
+    if (!isAllowedRequestOrigin(req.headers.origin)) {
+      res.status(403).json({ error: 'Forbidden origin.' });
+      return;
+    }
+
+    const grantId = typeof req.body?.grantId === 'string' ? req.body.grantId : '';
+    const nonce = typeof req.body?.nonce === 'string' ? req.body.nonce : '';
+    const user = consumePendingGrant(grantId, nonce);
+    if (!user) {
+      res.status(401).json({ error: 'Invalid or expired OAuth verification.' });
+      return;
+    }
+
+    const sessionId = crypto.randomBytes(32).toString('hex');
+    saveAdminSession(sessionId, user);
+    const appToken = signAppToken(sessionId);
+    res.cookie(SESSION_COOKIE_NAME, sessionId, {
+      ...BASE_COOKIE_OPTIONS,
+      maxAge: 7 * 24 * 60 * 60 * 1000,
+    });
+    res.json({ authenticated: true, user, appToken });
+  });
+
+  app.post('/api/auth/logout', (req, res) => {
+    if (!isAllowedRequestOrigin(req.headers.origin)) {
+      res.status(403).json({ error: 'Forbidden origin.' });
+      return;
+    }
+    deleteAdminSession(getRequestSessionId(req));
+    res.clearCookie(SESSION_COOKIE_NAME, BASE_COOKIE_OPTIONS);
+    res.json({ ok: true });
+  });
+
+  // Safe image upload for Hero & Projects
+  app.post('/api/uploads', requireAdmin, async (req, res) => {
+    try {
+      const contentBase64 =
+        typeof req.body?.contentBase64 === 'string' ? req.body.contentBase64 : '';
+      if (!contentBase64) {
+        res.status(400).json({ error: 'Image file payload is required.' });
+        return;
+      }
+      const cleanBase64 = contentBase64.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, '');
+      const buffer = Buffer.from(cleanBase64, 'base64');
+      if (buffer.length === 0 || buffer.length > 3 * 1024 * 1024) {
+        res.status(400).json({ error: 'Image must be between 1 byte and 3 MB.' });
+        return;
+      }
+
+      const detected = detectImageType(buffer);
+      if (!detected) {
+        res.status(400).json({ error: 'Unsupported format. Upload a PNG, JPEG, or WebP image.' });
+        return;
+      }
+
+      await fs.mkdir(UPLOAD_DIR, { recursive: true });
+      const filename = `${crypto.randomUUID()}.${detected.ext}`;
+      const targetPath = path.resolve(UPLOAD_DIR, filename);
+      if (!targetPath.startsWith(UPLOAD_DIR + path.sep)) {
+        res.status(400).json({ error: 'Invalid target path.' });
+        return;
+      }
+
+      await fs.writeFile(targetPath, buffer);
+      res.status(201).json({ url: `/uploads/${filename}` });
+    } catch (error) {
+      console.error('Upload error:', error);
+      res.status(500).json({ error: 'Unable to save uploaded image.' });
+    }
+  });
+
+  app.get('/uploads/:filename', async (req, res) => {
+    const filename = String(req.params.filename || '');
+    if (!/^[0-9a-f-]{36}\.(png|jpg|webp)$/.test(filename)) {
+      res.status(404).end();
+      return;
+    }
+    const resolvedPath = path.resolve(UPLOAD_DIR, filename);
+    if (!resolvedPath.startsWith(UPLOAD_DIR + path.sep)) {
+      res.status(403).end();
+      return;
+    }
+    try {
+      await fs.access(resolvedPath);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.sendFile(resolvedPath);
+    } catch {
+      res.status(404).end();
+    }
+  });
+
+  app.put('/api/portfolio', requireAdmin, async (req, res) => {
+    try {
+      const valid = validatePortfolioPayload(req.body?.portfolio ?? req.body);
+      if (!valid) {
+        res.status(400).json({ error: 'Invalid portfolio data payload.' });
+        return;
+      }
+      const saved = await writePortfolio(valid);
+      res.json({ portfolio: saved });
+    } catch (error) {
+      console.error('Failed to save portfolio:', error);
+      res.status(500).json({ error: 'Unable to save portfolio changes.' });
+    }
+  });
+
+  app.post('/api/portfolio/reset', requireAdmin, async (_req, res) => {
+    try {
+      const saved = await writePortfolio(DEFAULT_PORTFOLIO_DATA);
+      res.json({ portfolio: saved });
+    } catch (error) {
+      console.error('Failed to reset portfolio:', error);
+      res.status(500).json({ error: 'Unable to reset portfolio data.' });
+    }
+  });
+
+  app.post('/api/inquiries', async (req, res) => {
+    try {
+      const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+      const email = typeof req.body?.email === 'string' ? req.body.email.trim() : '';
+      const subject = typeof req.body?.subject === 'string' ? req.body.subject.trim() : '';
+      const message = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
+
+      if (name.length < 2 || name.length > 120) {
+        res.status(400).json({ error: 'Please provide your name (2–120 characters).' });
+        return;
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 160) {
+        res.status(400).json({ error: 'Please provide a valid email address.' });
+        return;
+      }
+      if (!subject || subject.length > 160) {
+        res.status(400).json({ error: 'Subject is required.' });
+        return;
+      }
+      if (message.length < 10 || message.length > 4000) {
+        res.status(400).json({ error: 'Message must be between 10 and 4000 characters.' });
+        return;
+      }
+
+      const inquiry: SubmittedInquiry = {
+        id: crypto.randomUUID(),
+        name,
+        email,
+        subject,
+        message,
+        submittedAt: new Date().toLocaleString([], {
+          dateStyle: 'medium',
+          timeStyle: 'short',
+        }),
+      };
+
+      const saved = await createInquiry(inquiry);
+      res.status(201).json({ inquiry: saved });
+    } catch (error) {
+      console.error('Failed to save inquiry:', error);
+      res.status(500).json({ error: 'Unable to submit message.' });
+    }
+  });
+
+  app.get('/api/inquiries', requireAdmin, async (_req, res) => {
+    try {
+      const inquiries = await listInquiries();
+      res.json({ inquiries });
+    } catch (error) {
+      console.error('Failed to list inquiries:', error);
+      res.status(500).json({ error: 'Unable to load inquiries.' });
+    }
+  });
+
+  app.delete('/api/inquiries/:id', requireAdmin, async (req, res) => {
+    try {
+      const id = String(req.params.id || '').trim();
+      if (!id) {
+        res.status(400).json({ error: 'Invalid inquiry identifier.' });
+        return;
+      }
+      await removeInquiry(id);
+      res.json({ ok: true });
+    } catch (error) {
+      console.error('Failed to delete inquiry:', error);
+      res.status(500).json({ error: 'Unable to delete inquiry.' });
+    }
+  });
+
+  app.delete('/api/inquiries', requireAdmin, async (_req, res) => {
+    try {
+      await removeInquiry('all');
+      res.json({ ok: true });
+    } catch (error) {
+      console.error('Failed to clear inquiries:', error);
+      res.status(500).json({ error: 'Unable to clear inquiries.' });
+    }
+  });
+
+  if (process.env['NODE_ENV'] !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(process.cwd(), 'dist');
+    app.use(express.static(distDir));
+    app.get(/.*/, (_req, res) => {
+      res.sendFile(path.join(distDir, 'index.html'));
+    });
+  }
+
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`Portfolio server running on port ${PORT} (${getStorageEngine()})`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error('Server failed to start:', err);
+  process.exit(1);
+});
