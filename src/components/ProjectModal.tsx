@@ -29,6 +29,10 @@ export default function ProjectModal({ project, onClose }: ProjectModalProps) {
 
   if (!project) return null;
 
+  const repoDisplay = project.repoUrl
+    ? project.repoUrl.replace(/^https?:\/\/(www\.)?/, '').replace(/\/+$/, '')
+    : project.organization;
+
   return (
     <div
       role="dialog"
@@ -38,12 +42,12 @@ export default function ProjectModal({ project, onClose }: ProjectModalProps) {
       onClick={onClose}
     >
       <div
-        className="relative w-full max-w-3xl rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 amoled:bg-black text-zinc-950 dark:text-zinc-100 shadow-2xl overflow-hidden my-auto"
+        className="relative w-full max-w-3xl rounded-2xl border border-zinc-200 dark:border-[#323743] amoled:border-zinc-800 bg-white dark:bg-[#22252c] amoled:bg-black text-zinc-950 dark:text-zinc-100 shadow-2xl overflow-hidden my-auto"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Media Header */}
         {project.imageUrl ? (
-          <div className="relative aspect-[16/9] w-full bg-zinc-100 dark:bg-zinc-900 border-b border-zinc-200 dark:border-zinc-800">
+          <div className="relative aspect-[16/9] w-full bg-zinc-100 dark:bg-[#2a2e37] amoled:bg-zinc-900 border-b border-zinc-200 dark:border-[#323743] amoled:border-zinc-800">
             <img
               src={project.imageUrl}
               alt={project.imageAlt || project.title}
@@ -53,10 +57,10 @@ export default function ProjectModal({ project, onClose }: ProjectModalProps) {
             <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-black/25 pointer-events-none" />
           </div>
         ) : (
-          <div className="relative h-44 w-full border-b border-zinc-200 dark:border-zinc-800 bg-zinc-100 dark:bg-zinc-900 flex items-center justify-between px-8">
+          <div className="relative h-44 w-full border-b border-zinc-200 dark:border-[#323743] amoled:border-zinc-800 bg-zinc-100 dark:bg-[#2a2e37] amoled:bg-zinc-900 flex items-center justify-between px-8">
             <div>
               <p className="font-mono text-xs text-zinc-500 dark:text-zinc-400">
-                {project.repoName ? `github.com/saad1430/${project.repoName}` : project.organization}
+                {repoDisplay || project.repoName || project.organization}
               </p>
               <p className="mt-1 font-display text-2xl font-bold text-zinc-900 dark:text-zinc-100">
                 {project.title}
@@ -64,7 +68,7 @@ export default function ProjectModal({ project, onClose }: ProjectModalProps) {
             </div>
             <svg
               aria-hidden="true"
-              className="h-24 w-24 text-zinc-300 dark:text-zinc-700 shrink-0"
+              className="h-24 w-24 text-zinc-300 dark:text-zinc-600 amoled:text-zinc-700 shrink-0"
               viewBox="0 0 100 100"
               fill="none"
             >
@@ -106,7 +110,7 @@ export default function ProjectModal({ project, onClose }: ProjectModalProps) {
             </p>
           </div>
 
-          <div className="border-t border-zinc-200 dark:border-zinc-800 pt-5">
+          <div className="border-t border-zinc-200 dark:border-[#323743] amoled:border-zinc-800 pt-5">
             <h4 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
               Key Outcomes &amp; Architecture
             </h4>
@@ -120,7 +124,7 @@ export default function ProjectModal({ project, onClose }: ProjectModalProps) {
             </ul>
           </div>
 
-          <div className="border-t border-zinc-200 dark:border-zinc-800 pt-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div className="border-t border-zinc-200 dark:border-[#323743] amoled:border-zinc-800 pt-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
             <div className="text-xs text-zinc-500 dark:text-zinc-400">
               <span className="font-medium text-zinc-800 dark:text-zinc-200">Technologies: </span>
               <span>{project.stack.join(' · ')}</span>
@@ -138,7 +142,7 @@ export default function ProjectModal({ project, onClose }: ProjectModalProps) {
                   <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
                 </a>
               ) : (
-                <span className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 px-3.5 py-2 text-xs font-medium text-zinc-600 dark:text-zinc-400 whitespace-nowrap shrink-0">
+                <span className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-zinc-200 dark:border-[#363b47] amoled:border-zinc-800 bg-zinc-50 dark:bg-[#2a2e37] amoled:bg-zinc-900 px-3.5 py-2 text-xs font-medium text-zinc-600 dark:text-zinc-300 whitespace-nowrap shrink-0">
                   <Lock className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>{project.visibility}</span>
                 </span>

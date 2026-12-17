@@ -9,6 +9,7 @@
 }
 
 :root {
+  --page-max-width: 72rem;
   --scrollbar-track: transparent;
   --scrollbar-thumb: rgba(113, 113, 122, 0.34);
   --scrollbar-thumb-hover: rgba(37, 99, 235, 0.65);
@@ -17,10 +18,10 @@
 }
 
 html.dark {
-  --scrollbar-track: #09090b;
-  --scrollbar-thumb: rgba(161, 161, 170, 0.25);
-  --scrollbar-thumb-hover: rgba(59, 130, 246, 0.68);
-  --scrollbar-corner: #09090b;
+  --scrollbar-track: #1a1c20;
+  --scrollbar-thumb: rgba(161, 168, 184, 0.3);
+  --scrollbar-thumb-hover: rgba(59, 130, 246, 0.72);
+  --scrollbar-corner: #1a1c20;
   color-scheme: dark;
 }
 
@@ -73,10 +74,22 @@ html.amoled {
   height: 0;
 }
 
-/* Refined AMOLED True-Black Surface Overrides */
+/* Soft Grey Dark vs True-Black AMOLED Surface Overrides */
+html.dark body {
+  background-color: #1a1c20;
+  color: #f4f4f5;
+}
+
 html.amoled body {
   background-color: #000000;
   color: #fafafa;
+}
+
+.page-container {
+  width: 100%;
+  max-width: var(--page-max-width, 72rem);
+  margin-left: auto;
+  margin-right: auto;
 }
 
 @layer base {

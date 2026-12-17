@@ -15,7 +15,7 @@ export type StorageEngine = 'mongodb' | 'mysql' | 'local-nosql';
 
 const IS_READONLY_FS = Boolean(process.env['VERCEL']);
 const DATA_DIR = IS_READONLY_FS
-  ? path.join('/tmp', 'saad-portfolio-data')
+  ? path.join('/tmp', 'portfolio-data')
   : path.resolve(process.cwd(), 'data');
 const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
 const PORTFOLIO_FILE = path.join(DATA_DIR, 'portfolio-db.json');
@@ -102,7 +102,7 @@ async function getMongoDb() {
     mongoClientPromise = client.connect();
   }
   const client = await mongoClientPromise;
-  const dbName = (process.env['MONGODB_DB_NAME'] || 'saad_portfolio').trim();
+  const dbName = (process.env['MONGODB_DB_NAME'] || 'portfolio_cms').trim();
   return client.db(dbName);
 }
 

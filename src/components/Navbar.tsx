@@ -75,8 +75,8 @@ export default function Navbar({
   const ActiveIcon = currentThemeOption.Icon;
 
   return (
-    <header className="sticky top-0 z-40 border-b border-zinc-200/50 dark:border-zinc-800/55 amoled:border-zinc-800/60 bg-zinc-50/60 dark:bg-[#09090b]/55 amoled:bg-black/55 backdrop-blur-xl">
-      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-8 px-4 sm:px-6 lg:px-8">
+    <header className="sticky top-0 z-40 border-b border-zinc-200/50 dark:border-[#323743]/70 amoled:border-zinc-800/60 bg-zinc-50/60 dark:bg-[#1a1c20]/65 amoled:bg-black/55 backdrop-blur-xl">
+      <div className="page-container flex h-16 items-center justify-between gap-8 px-4 sm:px-6 lg:px-8">
         {/* Zone 1: Single-line Brand Wordmark */}
         <a
           href="#top"
@@ -88,7 +88,7 @@ export default function Navbar({
         {/* Zone 2: Concise single-line navigation links */}
         <nav
           aria-label="Primary navigation"
-          className="hidden md:flex items-center gap-7 text-sm font-medium text-zinc-600 dark:text-zinc-400"
+          className="hidden md:flex items-center gap-7 text-sm font-medium text-zinc-600 dark:text-zinc-300"
         >
           {navLinks.map((item) => (
             <a
@@ -96,7 +96,7 @@ export default function Navbar({
               href={item.href}
               target={item.external ? '_blank' : undefined}
               rel={item.external ? 'noopener noreferrer' : undefined}
-              className="whitespace-nowrap shrink-0 py-1 hover:text-zinc-950 dark:hover:text-zinc-50 transition-colors duration-150 underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded-sm"
+              className="whitespace-nowrap shrink-0 py-1 hover:text-zinc-950 dark:hover:text-white transition-colors duration-150 underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded-sm"
             >
               {item.label}
             </a>
@@ -112,7 +112,7 @@ export default function Navbar({
               aria-label={`Theme: ${currentThemeOption.label}. Open theme menu`}
               aria-haspopup="menu"
               aria-expanded={themeMenuOpen}
-              className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-zinc-200/80 dark:border-zinc-800/80 bg-white/70 dark:bg-zinc-900/70 amoled:bg-zinc-950/80 text-zinc-900 dark:text-zinc-100 hover:bg-white dark:hover:bg-zinc-800 amoled:hover:bg-zinc-900 transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-zinc-200/80 dark:border-[#363b47] amoled:border-zinc-800/80 bg-white/70 dark:bg-[#242830]/80 amoled:bg-zinc-950/80 text-zinc-900 dark:text-zinc-100 hover:bg-white dark:hover:bg-[#2c313b] amoled:hover:bg-zinc-900 transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
             >
               <ActiveIcon className={`h-4 w-4 ${currentThemeOption.iconClass}`} aria-hidden="true" />
             </button>
@@ -121,7 +121,7 @@ export default function Navbar({
               <div
                 role="menu"
                 aria-label="Theme selector"
-                className="absolute right-0 mt-2 w-44 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white/95 dark:bg-zinc-950/95 amoled:bg-black/95 backdrop-blur-xl p-1.5 shadow-xl"
+                className="absolute right-0 mt-2 w-44 rounded-xl border border-zinc-200 dark:border-[#363b47] amoled:border-zinc-800 bg-white/95 dark:bg-[#22252c]/95 amoled:bg-black/95 backdrop-blur-xl p-1.5 shadow-xl"
               >
                 {THEME_OPTIONS.map((opt) => {
                   const Icon = opt.Icon;
@@ -138,8 +138,8 @@ export default function Navbar({
                       }}
                       className={`flex w-full items-center justify-between gap-2.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors cursor-pointer ${
                         active
-                          ? 'bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300'
-                          : 'text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-900'
+                          ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300'
+                          : 'text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-[#2d323d] amoled:hover:bg-zinc-900'
                       }`}
                     >
                       <span className="flex items-center gap-2.5">
@@ -159,7 +159,7 @@ export default function Navbar({
             onClick={() => setMobileOpen((prev) => !prev)}
             aria-label={mobileOpen ? 'Close navigation menu' : 'Open navigation menu'}
             aria-expanded={mobileOpen}
-            className="inline-flex md:hidden min-h-[40px] min-w-[40px] items-center justify-center rounded-lg border border-zinc-200/80 dark:border-zinc-800/80 bg-white/70 dark:bg-zinc-900/70 amoled:bg-zinc-950/80 text-zinc-900 dark:text-zinc-100 hover:bg-white dark:hover:bg-zinc-800 transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+            className="inline-flex md:hidden min-h-[40px] min-w-[40px] items-center justify-center rounded-lg border border-zinc-200/80 dark:border-[#363b47] amoled:border-zinc-800/80 bg-white/70 dark:bg-[#242830]/80 amoled:bg-zinc-950/80 text-zinc-900 dark:text-zinc-100 hover:bg-white dark:hover:bg-[#2c313b] amoled:hover:bg-zinc-900 transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
           >
             {mobileOpen ? <X className="h-5 w-5" aria-hidden="true" /> : <Menu className="h-5 w-5" aria-hidden="true" />}
           </button>
@@ -170,7 +170,7 @@ export default function Navbar({
       {mobileOpen && (
         <nav
           aria-label="Mobile navigation"
-          className="md:hidden border-t border-zinc-200/60 dark:border-zinc-800/60 bg-zinc-50/90 dark:bg-[#09090b]/90 amoled:bg-black/95 backdrop-blur-xl px-4 py-4"
+          className="md:hidden border-t border-zinc-200/60 dark:border-[#323743]/70 amoled:border-zinc-800/60 bg-zinc-50/90 dark:bg-[#1a1c20]/95 amoled:bg-black/95 backdrop-blur-xl px-4 py-4"
         >
           <div className="flex flex-col gap-1">
             {navLinks.map((item) => (
@@ -180,7 +180,7 @@ export default function Navbar({
                 target={item.external ? '_blank' : undefined}
                 rel={item.external ? 'noopener noreferrer' : undefined}
                 onClick={() => setMobileOpen(false)}
-                className="flex min-h-[44px] items-center justify-between rounded-lg px-3 py-2 text-base font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-900 transition-colors"
+                className="flex min-h-[44px] items-center justify-between rounded-lg px-3 py-2 text-base font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-[#262a33] amoled:hover:bg-zinc-900 transition-colors"
               >
                 <span>{item.label}</span>
               </a>

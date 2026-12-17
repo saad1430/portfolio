@@ -14,6 +14,7 @@ import {
   type ProjectItem,
   type ThemePreference,
 } from './data/portfolioData';
+import { downloadPortfolioCvPdf } from './utils/generateCvPdf';
 
 function applyThemeClasses(pref: ThemePreference) {
   const root = document.documentElement;
@@ -34,7 +35,9 @@ export default function App() {
   const [theme, setTheme] = useState<ThemePreference>(() => {
     if (typeof window !== 'undefined') {
       try {
-        const saved = localStorage.getItem('saad_portfolio_theme');
+        const saved =
+          localStorage.getItem('portfolio_theme') ||
+          localStorage.getItem('saad_portfolio_theme');
         if (saved === 'system' || saved === 'light' || saved === 'dark' || saved === 'amoled') {
           return saved;
         }
@@ -59,7 +62,7 @@ export default function App() {
   useEffect(() => {
     applyThemeClasses(theme);
     try {
-      localStorage.setItem('saad_portfolio_theme', theme);
+      localStorage.setItem('portfolio_theme', theme);
     } catch {
       // Ignore storage errors
     }
@@ -70,6 +73,21 @@ export default function App() {
     mq.addEventListener('change', handleMediaChange);
     return () => mq.removeEventListener('change', handleMediaChange);
   }, [theme]);
+
+  useEffect(() => {
+    const layout = portfolioData.layoutSettings;
+    const widthValue =
+      layout.mode === 'wide'
+        ? `${layout.wideMaxWidthValue}${layout.wideMaxWidthUnit}`
+        : '72rem';
+    document.documentElement.style.setProperty('--page-max-width', widthValue);
+  }, [portfolioData.layoutSettings]);
+
+  useEffect(() => {
+    if (portfolioData.profile.name) {
+      document.title = `${portfolioData.profile.name} — ${portfolioData.profile.role} Portfolio`;
+    }
+  }, [portfolioData.profile.name, portfolioData.profile.role]);
 
   useEffect(() => {
     let active = true;
@@ -109,12 +127,16 @@ export default function App() {
     }
   };
 
+  const handleDownloadCv = () => {
+    downloadPortfolioCvPdf(portfolioData);
+  };
+
   const vis = portfolioData.sectionVisibility;
 
   return (
     <div
       id="top"
-      className="min-h-screen flex flex-col bg-zinc-50 text-zinc-950 dark:bg-[#09090b] amoled:bg-black dark:text-zinc-100"
+      className="min-h-screen flex flex-col bg-zinc-50 text-zinc-950 dark:bg-[#1a1c20] amoled:bg-black dark:text-zinc-100"
     >
       <Navbar
         brandName={portfolioData.profile.name}
@@ -129,6 +151,7 @@ export default function App() {
           profile={portfolioData.profile}
           metrics={portfolioData.heroMetrics}
           visibility={vis}
+          onDownloadCv={handleDownloadCv}
         />
 
         {vis.projects && (
@@ -141,13 +164,13 @@ export default function App() {
 
         {vis.resume && (
           <ResumeSection
-            profile={portfolioData.profile}
             copy={portfolioData.sectionCopy}
             visibility={vis}
             experience={portfolioData.experience}
             education={portfolioData.education}
             certificates={portfolioData.certificates}
             skillGroups={portfolioData.skillGroups}
+            onDownloadCv={handleDownloadCv}
           />
         )}
 

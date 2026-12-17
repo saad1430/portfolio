@@ -128,7 +128,7 @@ export default function ContactSection({
 
   return (
     <section id="contact" className="py-16 sm:py-20">
-      <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+      <div className="page-container px-4 sm:px-6 lg:px-8">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
           {/* Left Column: Direct Links & Location */}
           <div className={`${visibility.contactForm ? 'lg:col-span-5' : 'lg:col-span-8'} space-y-8`}>
@@ -139,19 +139,19 @@ export default function ContactSection({
               <h2 className="mt-2 font-display text-3xl sm:text-4xl font-bold tracking-tight text-zinc-950 dark:text-zinc-50 headline-balance">
                 {copy.contactHeading}
               </h2>
-              <p className="mt-4 text-sm sm:text-base leading-relaxed text-zinc-600 dark:text-zinc-400">
+              <p className="mt-4 text-sm sm:text-base leading-relaxed text-zinc-600 dark:text-zinc-300 amoled:text-zinc-400">
                 {copy.contactIntro}
               </p>
             </div>
 
-            <div className="border-t border-zinc-200 dark:border-zinc-800 pt-6 space-y-4">
+            <div className="border-t border-zinc-200 dark:border-[#323743] amoled:border-zinc-800 pt-6 space-y-4">
               <div className="flex items-center gap-3 text-sm text-zinc-700 dark:text-zinc-300">
                 <MapPin className="h-4 w-4 text-zinc-400 dark:text-zinc-500 shrink-0" aria-hidden="true" />
                 <span>{profile.location}</span>
               </div>
 
               {visibleChannels.length > 0 && (
-                <div className="divide-y divide-zinc-200 dark:divide-zinc-800 border-y border-zinc-200 dark:border-zinc-800">
+                <div className="divide-y divide-zinc-200 dark:divide-[#323743] amoled:divide-zinc-800 border-y border-zinc-200 dark:border-[#323743] amoled:border-zinc-800">
                   {visibleChannels.map((channel) => {
                     const isCopied = copiedHandle === channel.handle;
                     return (
@@ -180,7 +180,7 @@ export default function ContactSection({
                           type="button"
                           onClick={() => handleCopy(channel.handle)}
                           aria-label={`Copy ${channel.label}`}
-                          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-2.5 py-1 text-xs font-medium text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-zinc-200 dark:border-[#363b47] amoled:border-zinc-800 bg-white dark:bg-[#242830] amoled:bg-zinc-900 px-2.5 py-1 text-xs font-medium text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-[#2d323d] amoled:hover:bg-zinc-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
                         >
                           {isCopied ? (
                             <>
@@ -205,7 +205,7 @@ export default function ContactSection({
           {/* Right Column: Validated Contact Form */}
           {visibility.contactForm && (
             <div className="lg:col-span-7">
-              <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 amoled:bg-black p-6 sm:p-8">
+              <div className="rounded-2xl border border-zinc-200 dark:border-[#323743] amoled:border-zinc-800 bg-white dark:bg-[#22252c] amoled:bg-black p-6 sm:p-8">
                 {lastSubmitted ? (
                   <div className="space-y-5">
                     <div className="flex items-start gap-3 rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/70 dark:bg-emerald-950/30 p-4">
@@ -220,7 +220,7 @@ export default function ContactSection({
                       </div>
                     </div>
 
-                    <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/60 p-4 text-sm space-y-1.5">
+                    <div className="rounded-xl border border-zinc-200 dark:border-[#363b47] amoled:border-zinc-800 bg-zinc-50 dark:bg-[#2a2e37] amoled:bg-zinc-900/60 p-4 text-sm space-y-1.5">
                       <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
                         Submitted Details
                       </p>
@@ -247,7 +247,7 @@ export default function ContactSection({
                         )}&body=${encodeURIComponent(
                           `From: ${lastSubmitted.name} (${lastSubmitted.email})\n\n${lastSubmitted.message}`
                         )}`}
-                        className="inline-flex min-h-[42px] items-center gap-2 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-4 py-2 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+                        className="inline-flex min-h-[42px] items-center gap-2 rounded-lg border border-zinc-200 dark:border-[#363b47] amoled:border-zinc-800 bg-white dark:bg-[#242830] amoled:bg-zinc-900 px-4 py-2 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-[#2d323d] amoled:hover:bg-zinc-800 transition-colors"
                       >
                         <Mail className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>Open in Email App</span>
@@ -284,9 +284,9 @@ export default function ContactSection({
                             setForm((prev) => ({ ...prev, name: e.target.value }));
                             if (errors.name) setErrors((prev) => ({ ...prev, name: undefined }));
                           }}
-                          placeholder="Ali Raza"
+                          placeholder="Jordan Taylor"
                           aria-invalid={Boolean(errors.name)}
-                          className="w-full min-h-[44px] rounded-lg border border-zinc-300 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 px-3.5 py-2.5 text-sm text-zinc-950 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                          className="w-full min-h-[44px] rounded-lg border border-zinc-300 dark:border-[#363b47] amoled:border-zinc-800 bg-zinc-50 dark:bg-[#2a2e37] amoled:bg-zinc-900 px-3.5 py-2.5 text-sm text-zinc-950 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
                         />
                         {errors.name && (
                           <p role="alert" className="mt-1.5 flex items-center gap-1.5 text-xs text-red-600 dark:text-red-400">
@@ -315,7 +315,7 @@ export default function ContactSection({
                           }}
                           placeholder="you@example.com"
                           aria-invalid={Boolean(errors.email)}
-                          className="w-full min-h-[44px] rounded-lg border border-zinc-300 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 px-3.5 py-2.5 text-sm text-zinc-950 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                          className="w-full min-h-[44px] rounded-lg border border-zinc-300 dark:border-[#363b47] amoled:border-zinc-800 bg-zinc-50 dark:bg-[#2a2e37] amoled:bg-zinc-900 px-3.5 py-2.5 text-sm text-zinc-950 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
                         />
                         {errors.email && (
                           <p role="alert" className="mt-1.5 flex items-center gap-1.5 text-xs text-red-600 dark:text-red-400">
@@ -338,12 +338,12 @@ export default function ContactSection({
                         name="subject"
                         value={form.subject}
                         onChange={(e) => setForm((prev) => ({ ...prev, subject: e.target.value }))}
-                        className="w-full min-h-[44px] rounded-lg border border-zinc-300 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 px-3.5 py-2.5 text-sm text-zinc-950 dark:text-zinc-100 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                        className="w-full min-h-[44px] rounded-lg border border-zinc-300 dark:border-[#363b47] amoled:border-zinc-800 bg-zinc-50 dark:bg-[#2a2e37] amoled:bg-zinc-900 px-3.5 py-2.5 text-sm text-zinc-950 dark:text-zinc-100 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
                       >
                         <option value="Project Inquiry">Project Inquiry</option>
                         <option value="Software Developer Role">Software Developer Role</option>
-                        <option value="Laravel / PHP Application">Laravel / PHP Application</option>
-                        <option value="Python / Discord Automation">Python / Discord Automation</option>
+                        <option value="Full-Stack Web Application">Full-Stack Web Application</option>
+                        <option value="Automation & Developer Tooling">Automation &amp; Developer Tooling</option>
                       </select>
                     </div>
 
@@ -365,7 +365,7 @@ export default function ContactSection({
                         }}
                         placeholder="Share details about your project scope, timeline, or role..."
                         aria-invalid={Boolean(errors.message)}
-                        className="w-full rounded-lg border border-zinc-300 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 px-3.5 py-2.5 text-sm text-zinc-950 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20 resize-y"
+                        className="w-full rounded-lg border border-zinc-300 dark:border-[#363b47] amoled:border-zinc-800 bg-zinc-50 dark:bg-[#2a2e37] amoled:bg-zinc-900 px-3.5 py-2.5 text-sm text-zinc-950 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20 resize-y"
                       />
                       {errors.message && (
                         <p role="alert" className="mt-1.5 flex items-center gap-1.5 text-xs text-red-600 dark:text-red-400">
@@ -383,7 +383,7 @@ export default function ContactSection({
                       <button
                         type="submit"
                         disabled={submitting}
-                        className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-blue-600 hover:bg-blue-700 px-5 py-2.5 text-sm font-medium text-white transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-zinc-950"
+                        className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-blue-600 hover:bg-blue-700 px-5 py-2.5 text-sm font-medium text-white transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-[#22252c] amoled:focus-visible:ring-offset-black"
                       >
                         <Send className="h-4 w-4" aria-hidden="true" />
                         <span>{submitting ? 'Sending...' : 'Send Message'}</span>

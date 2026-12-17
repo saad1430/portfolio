@@ -25,7 +25,7 @@ function ProjectCardVisual({ project }: { project: ProjectItem }) {
 
   if (project.imageUrl && !failed) {
     return (
-      <div className="relative aspect-[4/3] w-full overflow-hidden rounded-xl border border-zinc-200/80 dark:border-zinc-800/80 bg-zinc-100 dark:bg-zinc-900 amoled:bg-black">
+      <div className="relative aspect-[4/3] w-full overflow-hidden rounded-xl border border-zinc-200/80 dark:border-[#323743] amoled:border-zinc-800/80 bg-zinc-100 dark:bg-[#2a2e37] amoled:bg-black">
         <img
           key={project.imageUrl}
           src={project.imageUrl}
@@ -38,12 +38,14 @@ function ProjectCardVisual({ project }: { project: ProjectItem }) {
     );
   }
 
+  const repoDisplay = project.repoUrl
+    ? project.repoUrl.replace(/^https?:\/\/(www\.)?github\.com\//, '').replace(/\/+$/, '')
+    : project.organization;
+
   return (
-    <div className="relative aspect-[4/3] w-full overflow-hidden rounded-xl border border-zinc-200/80 dark:border-zinc-800/80 bg-zinc-100 dark:bg-zinc-900 amoled:bg-black p-6 flex flex-col justify-between">
+    <div className="relative aspect-[4/3] w-full overflow-hidden rounded-xl border border-zinc-200/80 dark:border-[#323743] amoled:border-zinc-800/80 bg-zinc-100 dark:bg-[#2a2e37] amoled:bg-black p-6 flex flex-col justify-between">
       <div className="flex items-center justify-between gap-2 text-xs font-mono text-zinc-500 dark:text-zinc-400">
-        <span className="truncate">
-          {project.repoName ? `saad1430/${project.repoName}` : project.organization}
-        </span>
+        <span className="truncate">{repoDisplay || project.repoName || project.organization}</span>
         <span className="tabular-nums shrink-0">{project.primaryLanguage}</span>
       </div>
 
@@ -51,7 +53,7 @@ function ProjectCardVisual({ project }: { project: ProjectItem }) {
         aria-hidden="true"
         viewBox="0 0 240 110"
         fill="none"
-        className="w-full h-24 text-zinc-300 dark:text-zinc-700 my-auto"
+        className="w-full h-24 text-zinc-300 dark:text-zinc-600 amoled:text-zinc-700 my-auto"
       >
         <rect x="8" y="12" width="224" height="86" rx="8" stroke="currentColor" strokeWidth="1.25" />
         <line x1="24" y1="34" x2="148" y2="34" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
@@ -81,8 +83,11 @@ export default function ProjectsSection({
       : visibleProjects.filter((project) => project.category === activeCategory);
 
   return (
-    <section id="projects" className="py-16 sm:py-20 border-b border-zinc-200 dark:border-zinc-800">
-      <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+    <section
+      id="projects"
+      className="py-16 sm:py-20 border-b border-zinc-200 dark:border-[#323743] amoled:border-zinc-800"
+    >
+      <div className="page-container px-4 sm:px-6 lg:px-8">
         {/* Section Header + Interactive Filters */}
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
           <div className="max-w-xl">
@@ -97,7 +102,7 @@ export default function ProjectsSection({
           <div
             role="group"
             aria-label="Filter projects by category"
-            className="flex flex-wrap items-center gap-1 rounded-xl bg-zinc-100 dark:bg-zinc-900 amoled:bg-zinc-950 p-1 border border-zinc-200/80 dark:border-zinc-800 shrink-0"
+            className="flex flex-wrap items-center gap-1 rounded-xl bg-zinc-100 dark:bg-[#22252c] amoled:bg-zinc-950 p-1 border border-zinc-200/80 dark:border-[#323743] amoled:border-zinc-800 shrink-0"
           >
             {CATEGORIES.map((category) => {
               const active = activeCategory === category;
@@ -108,7 +113,7 @@ export default function ProjectsSection({
                   onClick={() => setActiveCategory(category)}
                   className={`min-h-[36px] rounded-lg px-3 py-1.5 text-xs font-medium transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
                     active
-                      ? 'bg-white dark:bg-zinc-800 amoled:bg-zinc-900 text-zinc-950 dark:text-zinc-50 shadow-sm'
+                      ? 'bg-white dark:bg-[#313641] amoled:bg-zinc-900 text-zinc-950 dark:text-zinc-50 shadow-sm'
                       : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-zinc-100'
                   }`}
                 >
@@ -121,7 +126,7 @@ export default function ProjectsSection({
 
         {/* Empty State Guard */}
         {filteredProjects.length === 0 ? (
-          <div className="mt-12 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-10 text-center">
+          <div className="mt-12 rounded-2xl border border-zinc-200 dark:border-[#323743] amoled:border-zinc-800 bg-white dark:bg-[#22252c] amoled:bg-black p-10 text-center">
             <p className="font-display text-lg font-semibold text-zinc-900 dark:text-zinc-100">
               No visible projects matched this filter.
             </p>
@@ -142,7 +147,7 @@ export default function ProjectsSection({
               return (
                 <article
                   key={project.id}
-                  className={`group flex flex-col justify-between rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 amoled:bg-black p-5 sm:p-6 transition-colors duration-150 hover:border-zinc-300 dark:hover:border-zinc-700 ${
+                  className={`group flex flex-col justify-between rounded-2xl border border-zinc-200 dark:border-[#323743] amoled:border-zinc-800 bg-white dark:bg-[#22252c] amoled:bg-black p-5 sm:p-6 transition-colors duration-150 hover:border-zinc-300 dark:hover:border-[#424959] amoled:hover:border-zinc-700 ${
                     isLeadBento ? 'md:col-span-2 lg:col-span-2' : ''
                   }`}
                 >
@@ -177,12 +182,12 @@ export default function ProjectsSection({
                       </button>
                     </h3>
 
-                    <p className="mt-2.5 text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
+                    <p className="mt-2.5 text-sm leading-relaxed text-zinc-600 dark:text-zinc-300 amoled:text-zinc-400">
                       {project.summary}
                     </p>
                   </div>
 
-                  <div className="mt-6 pt-4 border-t border-zinc-100 dark:border-zinc-900 flex items-center justify-between gap-4">
+                  <div className="mt-6 pt-4 border-t border-zinc-100 dark:border-[#2e333e] amoled:border-zinc-900 flex items-center justify-between gap-4">
                     <span className="inline-flex items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400">
                       {!project.repoUrl && <Lock className="h-3.5 w-3.5" aria-hidden="true" />}
                       <span>{project.visibility}</span>

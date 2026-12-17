@@ -9,11 +9,24 @@ interface FooterProps {
 
 export default function Footer({ profile, visibility, onOpenAdmin }: FooterProps) {
   return (
-    <footer className="border-t border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#09090b] amoled:bg-black py-8">
-      <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-zinc-500 dark:text-zinc-400">
-        <p>
-          &copy; {new Date().getFullYear()} {profile.name} ({profile.login}) · {profile.location}
-        </p>
+    <footer className="border-t border-zinc-200 dark:border-[#323743] amoled:border-zinc-800 bg-zinc-50 dark:bg-[#1a1c20] amoled:bg-black py-8">
+      <div className="page-container px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-zinc-500 dark:text-zinc-400">
+        <div className="space-y-1">
+          <p>
+            &copy; {new Date().getFullYear()} {profile.name} ({profile.login}) · {profile.location}
+          </p>
+          <p className="text-[11px] text-zinc-500/90 dark:text-zinc-400/90">
+            Template designed by{' '}
+            <a
+              href="https://github.com/saad1430"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-medium text-zinc-700 dark:text-zinc-300 hover:text-blue-600 dark:hover:text-blue-400 underline-offset-4 hover:underline"
+            >
+              Muhammad Saad (saad1430)
+            </a>
+          </p>
+        </div>
 
         <div className="flex flex-wrap items-center gap-5">
           {visibility.projects && (

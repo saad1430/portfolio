@@ -10,9 +10,10 @@ interface HeroProps {
   profile: ProfileSummary;
   metrics: HeroMetricItem[];
   visibility: SectionVisibility;
+  onDownloadCv: () => void;
 }
 
-export default function Hero({ profile, metrics, visibility }: HeroProps) {
+export default function Hero({ profile, metrics, visibility, onDownloadCv }: HeroProps) {
   const [imgError, setImgError] = useState(false);
   const visibleMetrics = metrics.filter((m) => !m.hidden);
 
@@ -22,7 +23,7 @@ export default function Hero({ profile, metrics, visibility }: HeroProps) {
 
   return (
     <section id="hero" className="pt-10 pb-12 sm:pt-14 sm:pb-16 lg:pt-20 lg:pb-20">
-      <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+      <div className="page-container px-4 sm:px-6 lg:px-8">
         {/* Split-Screen Hero */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-stretch">
           {/* Left Column: Typographic Hierarchy */}
@@ -30,7 +31,7 @@ export default function Hero({ profile, metrics, visibility }: HeroProps) {
             <div>
               <p className="text-sm font-medium text-zinc-600 dark:text-zinc-400 tracking-normal">
                 <span>{profile.location}</span>
-                <span aria-hidden="true" className="mx-2 text-zinc-400 dark:text-zinc-600">
+                <span aria-hidden="true" className="mx-2 text-zinc-400 dark:text-zinc-500">
                   ·
                 </span>
                 <span>{profile.role}</span>
@@ -40,7 +41,7 @@ export default function Hero({ profile, metrics, visibility }: HeroProps) {
                 {profile.heroHeadline}
               </h1>
 
-              <p className="mt-6 max-w-2xl text-base sm:text-lg leading-relaxed text-zinc-600 dark:text-zinc-400">
+              <p className="mt-6 max-w-2xl text-base sm:text-lg leading-relaxed text-zinc-600 dark:text-zinc-300 amoled:text-zinc-400">
                 {profile.bio}
               </p>
             </div>
@@ -49,22 +50,22 @@ export default function Hero({ profile, metrics, visibility }: HeroProps) {
               {visibility.projects && (
                 <a
                   href="#projects"
-                  className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-blue-600 hover:bg-blue-700 dark:bg-blue-600 dark:hover:bg-blue-500 px-5 py-2.5 text-sm font-medium text-white transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-[#09090b] amoled:focus-visible:ring-offset-black"
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-blue-600 hover:bg-blue-700 dark:bg-blue-600 dark:hover:bg-blue-500 px-5 py-2.5 text-sm font-medium text-white transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-[#1a1c20] amoled:focus-visible:ring-offset-black"
                 >
                   <span>Explore Work</span>
                   <ArrowDownRight className="h-4 w-4" aria-hidden="true" />
                 </a>
               )}
 
-              {profile.cvPdfUrl && (
-                <a
-                  href={profile.cvPdfUrl}
-                  download="Muhammad_Saad_-_Software_Developer.pdf"
-                  className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-zinc-300 dark:border-zinc-800 bg-white dark:bg-zinc-900 amoled:bg-black px-5 py-2.5 text-sm font-medium text-zinc-900 dark:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800 amoled:hover:bg-zinc-950 transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+              {visibility.downloadCv && (
+                <button
+                  type="button"
+                  onClick={onDownloadCv}
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-zinc-300 dark:border-[#363b47] amoled:border-zinc-800 bg-white dark:bg-[#242830] amoled:bg-black px-5 py-2.5 text-sm font-medium text-zinc-900 dark:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-[#2d323d] amoled:hover:bg-zinc-950 transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
                 >
                   <FileText className="h-4 w-4 text-zinc-500 dark:text-zinc-400" aria-hidden="true" />
                   <span>Download CV</span>
-                </a>
+                </button>
               )}
 
               {profile.profileUrl && (
@@ -83,7 +84,7 @@ export default function Hero({ profile, metrics, visibility }: HeroProps) {
 
           {/* Right Column: Matched-height Visual Frame */}
           <div className="lg:col-span-5">
-            <div className="relative h-72 sm:h-96 lg:h-full min-h-[300px] overflow-hidden rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-100 dark:bg-zinc-900 amoled:bg-black">
+            <div className="relative h-72 sm:h-96 lg:h-full min-h-[300px] overflow-hidden rounded-2xl border border-zinc-200 dark:border-[#323743] amoled:border-zinc-800 bg-zinc-100 dark:bg-[#22252c] amoled:bg-black">
               {profile.heroImageUrl && !imgError ? (
                 <img
                   src={profile.heroImageUrl}
@@ -96,13 +97,13 @@ export default function Hero({ profile, metrics, visibility }: HeroProps) {
                   className="h-full w-full object-cover object-center transition-transform duration-500 hover:scale-[1.02]"
                 />
               ) : (
-                <div className="flex h-full w-full flex-col items-center justify-center bg-gradient-to-br from-zinc-100 to-zinc-200 dark:from-zinc-900 dark:to-zinc-950 amoled:from-black amoled:to-zinc-950 p-8 text-center">
-                  <Code2 className="h-10 w-10 text-blue-600 dark:text-blue-500 mb-3" aria-hidden="true" />
+                <div className="flex h-full w-full flex-col items-center justify-center bg-gradient-to-br from-zinc-100 to-zinc-200 dark:from-[#22252c] dark:to-[#1a1c20] amoled:from-black amoled:to-zinc-950 p-8 text-center">
+                  <Code2 className="h-10 w-10 text-blue-600 dark:text-blue-400 mb-3" aria-hidden="true" />
                   <p className="font-display text-lg font-semibold text-zinc-900 dark:text-zinc-100">
                     {profile.name} · {profile.role}
                   </p>
                   <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
-                    Laravel · PHP · MySQL · Flutter · Python
+                    {profile.location}
                   </p>
                 </div>
               )}
@@ -121,7 +122,7 @@ export default function Hero({ profile, metrics, visibility }: HeroProps) {
                 : visibleMetrics.length === 2
                 ? 'lg:grid-cols-2'
                 : 'lg:grid-cols-1'
-            } border-y border-zinc-200 dark:border-zinc-800 divide-y lg:divide-y-0 lg:divide-x divide-zinc-200 dark:divide-zinc-800`}
+            } border-y border-zinc-200 dark:border-[#323743] amoled:border-zinc-800 divide-y lg:divide-y-0 lg:divide-x divide-zinc-200 dark:divide-[#323743] amoled:divide-zinc-800`}
           >
             {visibleMetrics.map((metric, idx) => (
               <div

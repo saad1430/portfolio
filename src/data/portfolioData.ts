@@ -47,6 +47,7 @@ export interface SectionVisibility {
   certificates: boolean;
   contact: boolean;
   contactForm: boolean;
+  downloadCv: boolean;
 }
 
 export interface SectionCopy {
@@ -60,6 +61,15 @@ export interface SectionCopy {
 }
 
 export type ThemePreference = 'system' | 'light' | 'dark' | 'amoled';
+
+export type LayoutMode = 'boxed' | 'wide';
+export type WideMaxWidthUnit = '%' | 'px';
+
+export interface LayoutSettings {
+  mode: LayoutMode;
+  wideMaxWidthValue: number;
+  wideMaxWidthUnit: WideMaxWidthUnit;
+}
 
 export interface ProfileSummary {
   name: string;
@@ -75,7 +85,7 @@ export interface ProfileSummary {
   heroImageAlt: string;
   profileUrl: string;
   linkedinUrl: string;
-  cvPdfUrl: string;
+  cvPdfUrl?: string;
 }
 
 export interface ExperienceItem {
@@ -124,6 +134,7 @@ export interface ContactChannel {
 
 export interface PortfolioDatabase {
   profile: ProfileSummary;
+  layoutSettings: LayoutSettings;
   heroMetrics: HeroMetricItem[];
   sectionVisibility: SectionVisibility;
   sectionCopy: SectionCopy;
@@ -144,31 +155,36 @@ export interface SubmittedInquiry {
   submittedAt: string;
 }
 
-export const PORTFOLIO_STORAGE_KEY = 'saad_portfolio_cms_v1';
-export const INQUIRIES_STORAGE_KEY = 'saad_portfolio_inquiries';
+export const PORTFOLIO_STORAGE_KEY = 'portfolio_cms_v1';
+export const INQUIRIES_STORAGE_KEY = 'portfolio_inquiries';
+
+export const DEFAULT_LAYOUT_SETTINGS: LayoutSettings = {
+  mode: 'boxed',
+  wideMaxWidthValue: 95,
+  wideMaxWidthUnit: '%',
+};
 
 export const PROFILE_DATA: ProfileSummary = {
-  name: 'Muhammad Saad',
-  shortName: 'Muhammad Saad',
+  name: 'Alex Morgan',
+  shortName: 'Alex Morgan',
   role: 'Software Developer',
-  login: 'saad1430',
-  email: 'meharsaad1430@gmail.com',
-  phone: '+92 324 870 8500',
-  location: 'Gujranwala, Punjab, Pakistan',
-  heroHeadline: 'Engineering reliable business software and automation.',
-  bio: "I'm Muhammad Saad — a Software Developer building enterprise web applications with Laravel, PHP & MySQL at NBC Pepsi, leading Flutter Android SQA initiatives, and crafting Python automation tools.",
+  login: 'alexmorgan',
+  email: 'alex@example.com',
+  phone: '+1 (555) 014-2090',
+  location: 'San Francisco, CA',
+  heroHeadline: 'Engineering reliable web platforms and developer tools.',
+  bio: "I'm Alex Morgan — a Software Developer focused on full-stack business applications, relational and document databases, mobile quality engineering, and workflow automation.",
   heroImageUrl: '/src/assets/images/hero_developer_studio_1797484251218.jpg',
-  heroImageAlt: 'Software developer workspace with dual monitors and clean dark desk setup',
-  profileUrl: 'https://github.com/saad1430/',
-  linkedinUrl: 'https://www.linkedin.com/in/saad1430/',
-  cvPdfUrl: '/assets/aistudio/Muhammad_Saad_-_Software_Developer_9264d8bd.pdf',
+  heroImageAlt: 'Software developer workspace with dual monitors and minimal desk setup',
+  profileUrl: 'https://github.com/example',
+  linkedinUrl: 'https://www.linkedin.com/in/example/',
 };
 
 export const DEFAULT_HERO_METRICS: HeroMetricItem[] = [
-  { id: 'm-role', label: 'Current Role', value: 'Laravel Dev · NBC Pepsi' },
-  { id: 'm-stack', label: 'Core Stack', value: 'PHP · MySQL · Python' },
-  { id: 'm-mobile', label: 'Mobile & QA', value: 'Flutter · Android SQA' },
-  { id: 'm-edu', label: 'Education', value: 'BSCS (Hons.) · PU' },
+  { id: 'm-role', label: 'Current Role', value: 'Full-Stack Dev · Acme' },
+  { id: 'm-stack', label: 'Core Stack', value: 'TypeScript · SQL · Python' },
+  { id: 'm-mobile', label: 'Mobile & QA', value: 'Flutter · Automated QA' },
+  { id: 'm-edu', label: 'Education', value: 'B.S. Computer Science' },
 ];
 
 export const DEFAULT_SECTION_VISIBILITY: SectionVisibility = {
@@ -181,247 +197,241 @@ export const DEFAULT_SECTION_VISIBILITY: SectionVisibility = {
   certificates: true,
   contact: true,
   contactForm: true,
+  downloadCv: true,
 };
 
 export const DEFAULT_SECTION_COPY: SectionCopy = {
   projectsKicker: 'Selected Work & Open Source',
-  projectsHeading: 'Production systems, private architectures, and finished public releases.',
+  projectsHeading: 'Production systems, private architectures, and public releases.',
   resumeKicker: 'Curriculum Vitae',
   resumeHeading: 'Experience, education, certifications, and technical stack.',
   contactKicker: 'Get in Touch',
   contactHeading: "Let's build something dependable together.",
   contactIntro:
-    'Open to software engineering opportunities, Laravel business applications, Flutter SQA initiatives, and Python automation projects.',
+    'Open to software engineering roles, full-stack web platforms, mobile QA initiatives, and developer automation projects.',
 };
 
 export const PROJECTS_LIST: ProjectItem[] = [
   {
-    id: 'distributor-management-system',
-    title: 'Distributor Management System',
-    organization: 'NBC Pepsi',
+    id: 'operations-inventory-hub',
+    title: 'Operations & Inventory Hub',
+    organization: 'Acme Systems',
     category: 'Enterprise & Web',
     visibility: 'Enterprise · Private',
-    year: '2022 — Present',
+    year: '2023 — Present',
     summary:
-      'Laravel-powered enterprise application simplifying stock management, financial tracking, and reporting for customers and suppliers.',
+      'Full-stack enterprise web application simplifying stock tracking, invoicing, and role-based financial reporting across warehouses.',
     description:
-      'Engineered at NBC Pepsi using the Laravel framework to streamline daily distributor operations. Combines responsive UI workflows with secure role-based authentication, structured ledger tracking, and operational reporting.',
-    stack: ['Laravel', 'PHP', 'MySQL', 'CSS / SCSS', 'Reporting'],
+      'Engineered to streamline daily distributor and warehouse operations. Combines responsive UI workflows with secure role-based authentication, structured ledger tracking, and exportable audit reporting.',
+    stack: ['TypeScript', 'Node.js', 'PostgreSQL', 'Tailwind CSS', 'Reporting'],
     highlights: [
-      'Centralized stock movement and financial balance tracking across customers and suppliers',
-      'Built responsive, intuitive management views designed for daily operational speed',
-      'Implemented secure user authentication and structured MySQL database schemas',
+      'Centralized stock movement and financial balance tracking across accounts',
+      'Built responsive, keyboard-friendly views designed for daily operational speed',
+      'Implemented role-based permissions and structured relational schemas',
     ],
     imageUrl: '/src/assets/images/project_crud_angular_1797484252341.jpg',
-    imageAlt: 'Clean enterprise web dashboard workspace representing the Distributor Management System',
-    primaryLanguage: 'PHP / Laravel',
+    imageAlt: 'Clean enterprise web dashboard workspace representing the Operations Hub',
+    primaryLanguage: 'TypeScript / SQL',
   },
   {
-    id: 'gatepass-management-system',
-    title: 'Gatepass Management System',
-    organization: 'NBC Pepsi',
+    id: 'dispatch-gatepass-portal',
+    title: 'Dispatch & Access Portal',
+    organization: 'Acme Systems',
     category: 'Enterprise & Web',
     visibility: 'Enterprise · Private',
-    year: '2022 — Present',
+    year: '2023 — Present',
     summary:
-      'Automated gatepass issuance, verification, and audit reporting platform built with Laravel to streamline facility logistics.',
+      'Automated dispatch clearance, checkpoint verification, and audit logging platform built to modernize facility logistics.',
     description:
-      'Replaced manual gatepass tracking with a unified Laravel web system featuring secure user permissions, rapid entry validation, and exportable audit logs for plant operations.',
-    stack: ['Laravel', 'PHP', 'MySQL', 'Authentication', 'CSS / SCSS'],
+      'Replaced manual paper tracking with a unified web portal featuring granular staff permissions, instant checkpoint validation, and exportable compliance reports.',
+    stack: ['React', 'Express', 'MySQL', 'Auth Middleware', 'REST APIs'],
     highlights: [
-      'Automated end-to-end gatepass generation, approval, and checkpoint verification',
-      'Delivered comprehensive operational reporting for logistics oversight',
-      'Enforced database integrity and secure authentication via Laravel middleware',
+      'Automated end-to-end clearance generation, approval, and verification',
+      'Delivered live operational summaries for logistics oversight',
+      'Enforced strict input validation and audit trails on every state transition',
     ],
-    primaryLanguage: 'PHP / Laravel',
+    primaryLanguage: 'TypeScript / MySQL',
   },
   {
-    id: 'theia-sqa-flutter',
-    title: 'Theia SQA Android Suite',
-    organization: 'NBC Pepsi',
+    id: 'mobile-qa-companion',
+    title: 'Mobile QA & Telemetry Suite',
+    organization: 'Northstar Apps',
     category: 'Mobile & QA',
     visibility: 'Enterprise · Private',
-    year: '2022 — Present',
+    year: '2022 — 2023',
     summary:
-      'Led a team designing and developing Flutter Android applications for Software Quality Assurance on Theia, a unified database system.',
+      'Cross-platform Flutter suite built to streamline regression testing, device diagnostics, and release readiness across Android devices.',
     description:
-      'Directed mobile SQA application design and end-to-end testing workflows built with Flutter on top of the Theia unified database architecture, ensuring high reliability across field Android devices.',
-    stack: ['Flutter', 'Android', 'SQA Testing', 'Theia Unified DB'],
+      'Directed mobile QA tooling architecture and automated end-to-end verification workflows built on a unified database backend to guarantee stability across field devices.',
+    stack: ['Flutter', 'Android', 'Automated QA', 'Unified DB'],
     highlights: [
-      'Led team architecture and implementation of Flutter-based Android QA applications',
-      'Validated data consistency across Theia unified database workflows',
-      'Executed thorough regression testing, debugging, and performance profiling',
+      'Led mobile architecture and implementation of field QA companion tools',
+      'Validated data consistency across offline-first sync workflows',
+      'Executed regression test matrices, debugging, and frame-time profiling',
     ],
     imageUrl: '/src/assets/images/project_mean_backend_1797484252122.jpg',
-    imageAlt: 'Structured data nodes and server hardware representing the Theia unified database system',
+    imageAlt: 'Structured data nodes and server hardware representing mobile QA telemetry',
     primaryLanguage: 'Flutter / Dart',
   },
   {
-    id: 'git-mirror',
-    title: 'git-mirror',
-    organization: 'Open Source · saad1430/git-mirror',
+    id: 'repo-sync-cli',
+    title: 'repo-sync-cli',
+    organization: 'Open Source · example/repo-sync-cli',
     category: 'Open Source',
     visibility: 'Open Source · Public',
     year: 'Public Release',
     summary:
-      'Public open-source repository providing reliable Git mirroring and synchronization workflows across remote hosts.',
+      'Open-source CLI utility providing reliable Git repository mirroring and scheduled synchronization across remote hosts.',
     description:
-      'A focused, finished open-source utility hosted at saad1430/git-mirror built to automate keeping Git repositories mirrored and synchronized cleanly across remotes.',
-    stack: ['Git', 'Automation', 'CLI Workflow', 'Version Control'],
+      'A focused, zero-dependency open-source tool built to automate keeping Git repositories mirrored and synchronized cleanly across multiple remotes.',
+    stack: ['Git', 'Shell', 'CLI Workflow', 'CI / CD'],
     highlights: [
-      'Clean repository mirroring pipeline between upstream and mirror remotes',
+      'Clean repository mirroring pipeline between upstream and backup remotes',
       'Designed for predictable, repeatable synchronization without manual steps',
-      'Publicly maintained and documented on GitHub under saad1430',
+      'Documented with straightforward configuration flags for headless runners',
     ],
-    repoName: 'git-mirror',
-    repoUrl: 'https://github.com/saad1430/git-mirror',
-    primaryLanguage: 'Git / Shell',
+    repoName: 'repo-sync-cli',
+    repoUrl: 'https://github.com/example/repo-sync-cli',
+    primaryLanguage: 'Shell / Git',
   },
   {
-    id: 'tampermonkey-scripts',
-    title: 'Tampermonkey Userscripts',
-    organization: 'Open Source · saad1430/tampermonkey',
+    id: 'browser-enhancer-scripts',
+    title: 'Browser Productivity Userscripts',
+    organization: 'Open Source · example/userscripts',
     category: 'Open Source',
     visibility: 'Open Source · Public',
     year: 'Public Release',
     summary:
-      'Finished JavaScript userscripts injecting TMDb/IMDb metadata cards and episode navigation into Google, Bing, Brave, DuckDuckGo, IMDb, and Trakt.',
+      'Lightweight JavaScript userscripts adding keyboard shortcuts, quick metadata cards, and clean navigation overlays across web tools.',
     description:
-      'A clean collection of browser automation userscripts maintained at saad1430/tampermonkey. Enhances search engines and media tracking sites with direct metadata cards and streamlined navigation controls.',
-    stack: ['JavaScript', 'DOM APIs', 'Userscripts', 'TMDb / IMDb'],
+      'A maintained collection of browser userscripts that streamline repetitive research workflows with contextual overlays and keyboard-first shortcuts.',
+    stack: ['JavaScript', 'DOM APIs', 'Userscripts', 'Accessibility'],
     highlights: [
-      'Automatically enriches search results across Google, Bing, Brave, and DuckDuckGo',
-      'Adds direct TMDb, IMDb, and episode navigation controls on tracking pages',
-      'Zero external extension overhead — runs cleanly in Tampermonkey',
+      'Injects non-intrusive metadata panels directly into supported search pages',
+      'Supports instant keyboard navigation with zero external extension bloat',
+      'Runs cleanly in standard userscript managers across desktop browsers',
     ],
-    repoName: 'tampermonkey',
-    repoUrl: 'https://github.com/saad1430/tampermonkey',
+    repoName: 'userscripts',
+    repoUrl: 'https://github.com/example/userscripts',
     primaryLanguage: 'JavaScript',
   },
   {
-    id: 'discord-bot-systems',
-    title: 'Discord Bots & Server Systems',
+    id: 'community-automation-bots',
+    title: 'Community Automation Bots',
     organization: 'Freelance',
     category: 'Automation',
     visibility: 'Freelance · Private',
-    year: '2019 — Present',
+    year: '2020 — Present',
     summary:
-      'Custom Python Discord bots, automated moderation pipelines, and tailored community server architectures built for freelance clients.',
+      'Custom Python webhook services, automated moderation pipelines, and tailored community architectures built for independent teams.',
     description:
-      'Ongoing freelance engineering delivering custom Python bots, permission hierarchies, automated moderation workflows, and cohesive server structure design.',
-    stack: ['Python', 'Discord API', 'Automation', 'Server Architecture'],
+      'Freelance engineering delivering event-driven Python bots, permission hierarchies, automated moderation rulesets, and scheduled digest notifications.',
+    stack: ['Python', 'REST Webhooks', 'Automation', 'Role Architecture'],
     highlights: [
-      'Built event-driven Python bots for community workflows and utility commands',
-      'Architected structured roles, channel permissions, and onboarding flows',
-      'Implemented automated moderation rulesets to keep communities orderly',
+      'Built event-driven Python workers for onboarding and utility commands',
+      'Architected structured role hierarchies and permission guardrails',
+      'Implemented automated moderation rulesets for active communities',
     ],
     primaryLanguage: 'Python',
   },
   {
-    id: 'motel-management-system',
-    title: 'Motel Management System',
-    organization: 'University of the Punjab (Final Year Project)',
+    id: 'hospitality-booking-capstone',
+    title: 'Property & Booking System',
+    organization: 'State University (Capstone Project)',
     category: 'Enterprise & Web',
     visibility: 'Academic',
     year: '2018 — 2022',
     summary:
-      'Comprehensive motel booking, room inventory, and billing management system engineered using the ASP.NET framework.',
+      'Comprehensive room reservation, availability inventory, and guest billing system engineered as a full-stack university capstone.',
     description:
-      'Completed as the BSCS (Hons.) Final Year Project at University of the Punjab, handling guest check-in/out workflows, room availability tracking, and invoicing.',
-    stack: ['ASP.NET', 'C#', 'Relational DB', 'Web Forms / MVC'],
+      'Completed as the B.S. Computer Science capstone project, handling check-in/out lifecycles, live availability calendars, and itemized invoice generation.',
+    stack: ['C#', 'ASP.NET', 'SQL Server', 'MVC'],
     highlights: [
-      'End-to-end room reservation, occupancy tracking, and billing module',
-      'Structured relational database backend supporting guest history and reports',
-      'Delivered as BSCS (Hons.) capstone software engineering project',
+      'End-to-end reservation, occupancy tracking, and automated invoicing module',
+      'Normalized relational database schema backing guest history and reports',
+      'Delivered with full documentation and automated unit test coverage',
     ],
-    primaryLanguage: 'ASP.NET / C#',
+    primaryLanguage: 'C# / ASP.NET',
   },
 ];
 
 export const EXPERIENCE_LIST: ExperienceItem[] = [
   {
-    id: 'nbc-pepsi-laravel',
-    role: 'Laravel Developer',
-    organization: 'NBC Pepsi',
-    location: 'Gujranwala, Pakistan',
+    id: 'acme-fullstack',
+    role: 'Full-Stack Software Developer',
+    organization: 'Acme Systems',
+    location: 'San Francisco, CA',
     period: 'Aug 2022 — Present',
     summary:
-      'Developing business-critical web applications with Laravel and leading Flutter Android SQA initiatives across unified database workflows.',
+      'Building business-critical internal web applications, database schemas, and automated reporting pipelines.',
     deliverables: [
-      'Developed the Distributor Management System (stock management and customer/supplier financial tracking) and Gatepass Management System (automated gatepass workflows) with responsive interfaces and reporting.',
-      'Utilized Laravel features for efficient database management, query optimization, and secure user authentication.',
-      'Led a team to design and develop Android applications using Flutter for SQA purposes on Theia, a unified database system.',
-      'Conducted thorough testing and debugging to ensure Android application reliability, and collaborated with cross-functional teams following SDLC and version control best practices.',
+      'Engineered the Operations & Inventory Hub and Dispatch Portal with responsive interfaces and exportable reporting.',
+      'Designed normalized SQL schemas, query optimizations, and secure session/OAuth authentication flows.',
+      'Collaborated across engineering and QA teams following SDLC, code review, and CI/CD best practices.',
     ],
   },
   {
-    id: 'freelance-discord',
-    role: 'Discord Developer',
-    organization: 'Freelance',
+    id: 'northstar-qa',
+    role: 'Mobile QA & Automation Lead',
+    organization: 'Northstar Apps',
     location: 'Remote',
-    period: 'June 2019 — Present',
+    period: 'June 2020 — July 2022',
     summary:
-      'Custom Python bot engineering, server architecture design, and automated moderation tooling for online communities.',
+      'Directed Flutter QA companion tooling and Python workflow automation scripts for multi-platform app releases.',
     deliverables: [
-      'Bot Development in Python tailored to client community automation and utility workflows.',
-      'Server Designing with clear channel hierarchy, onboarding flows, and role-based access control.',
-      'Server Moderation automation and tooling to maintain healthy, active communities.',
+      'Led development of internal Flutter diagnostic utilities for validating unified database sync.',
+      'Built Python automation scripts reducing manual pre-release smoke test time across builds.',
+      'Maintained issue triage pipelines and cross-device regression checklists.',
     ],
   },
   {
-    id: 'fyp-punjab-university',
-    role: 'Final Year Project — Motel Management System',
-    organization: 'University of the Punjab',
-    location: 'Gujranwala, Pakistan',
+    id: 'university-capstone',
+    role: 'Capstone Engineer — Property & Booking System',
+    organization: 'State University',
+    location: 'Campus',
     period: '2018 — 2022',
     summary:
-      'Designed and built a Motel Management System using the ASP.NET framework as the BSCS (Hons.) capstone project.',
+      'Designed and built a full-stack reservation, availability, and billing system for the B.S. Computer Science capstone.',
     deliverables: [
-      'Implemented room availability, reservation workflows, guest tracking, and billing using ASP.NET.',
+      'Implemented room availability search, reservation workflows, guest records, and invoice PDF exports.',
     ],
   },
 ];
 
 export const EDUCATION_LIST: EducationItem[] = [
   {
-    id: 'bscs-pu',
-    degree: 'Bachelor of Science in Computer Science (Hons.)',
-    institution: 'Punjab University (Gujranwala)',
+    id: 'bscs-state',
+    degree: 'Bachelor of Science in Computer Science',
+    institution: 'State University',
     period: '2018 — 2022',
-    notes: 'Completed Final Year Project: Motel Management System using ASP.NET framework.',
+    notes: 'Capstone Project: Property & Booking Management System using relational databases and MVC architecture.',
   },
   {
-    id: 'ics-punjab-college',
-    degree: 'Intermediate in Computer Science',
-    institution: 'Punjab College (Gujranwala)',
+    id: 'hs-stem',
+    degree: 'Associate / Pre-Engineering Studies in Computer Science',
+    institution: 'Metro Technical College',
     period: '2016 — 2018',
   },
 ];
 
 export const CERTIFICATES_LIST: CertificateItem[] = [
   {
-    id: 'cert-excel-2025',
-    title: 'Advanced Excel Training',
-    subtitle: 'Basic to Advanced Excel 2-day training',
+    id: 'cert-cloud-arch',
+    title: 'Cloud & Serverless Architecture',
+    subtitle: 'Distributed web deployment and API security workshop',
     date: '2025',
   },
   {
-    id: 'cert-ccna-routing',
-    title: 'CCNA Routing and Switching',
-    subtitle: 'Routing and Switching Essentials',
-    date: '02/2020',
+    id: 'cert-net-routing',
+    title: 'Networking & Switching Essentials',
+    subtitle: 'Core TCP/IP routing and network fundamentals',
+    date: '2021',
   },
   {
-    id: 'cert-ccna-intro',
-    title: 'CCNA Routing and Switching',
-    subtitle: 'Introduction to Networking',
-    date: '02/2020',
-  },
-  {
-    id: 'cert-graphics-ps',
-    title: 'Graphics Design',
-    subtitle: 'Adobe Photoshop',
-    date: '07/2016',
+    id: 'cert-sql-perf',
+    title: 'Relational Database Performance',
+    subtitle: 'Indexing, schema normalization, and query tuning',
+    date: '2020',
   },
 ];
 
@@ -430,27 +440,27 @@ export const SKILL_GROUPS: SkillGroup[] = [
     id: 'skill-backend',
     group: 'Backend & Databases',
     items: [
-      { name: 'Laravel & PHP', context: 'Enterprise Apps, Auth, Reporting' },
-      { name: 'MySQL', context: 'Schema Design, Query Management' },
-      { name: 'ASP.NET', context: 'Academic / Web Systems' },
+      { name: 'Node.js & TypeScript', context: 'REST APIs, Auth, Server Rendering' },
+      { name: 'MySQL & MongoDB', context: 'Schema Design, Query Optimization' },
+      { name: 'PHP / Laravel & .NET', context: 'Enterprise Business Platforms' },
     ],
   },
   {
     id: 'skill-frontend',
     group: 'Frontend, Mobile & Scripting',
     items: [
-      { name: 'CSS & SCSS', context: 'Responsive Design, UI Systems' },
-      { name: 'Python', context: 'Discord Bots, Automation' },
-      { name: 'Flutter & JavaScript', context: 'Android SQA Apps, Userscripts' },
+      { name: 'React & Tailwind CSS', context: 'Accessible Design Systems' },
+      { name: 'Python', context: 'Automation Pipelines & CLI Tools' },
+      { name: 'Flutter & JavaScript', context: 'Android QA Tools & Browser Scripts' },
     ],
   },
   {
     id: 'skill-quality',
     group: 'Quality & Engineering Practices',
     items: [
-      { name: 'SQA & Debugging', context: 'Android & Web Reliability Testing' },
-      { name: 'SDLC & Version Control', context: 'Git, Team Collaboration' },
-      { name: 'Networking & Design', context: 'CCNA Foundations, Photoshop' },
+      { name: 'SQA & Debugging', context: 'Web & Mobile Reliability Testing' },
+      { name: 'Git & CI/CD', context: 'Version Control, Serverless Deploys' },
+      { name: 'Networking & Security', context: 'OAuth 2.0, Input Validation' },
     ],
   },
 ];
@@ -459,35 +469,36 @@ export const CONTACT_CHANNELS: ContactChannel[] = [
   {
     id: 'ch-email',
     label: 'Email',
-    handle: 'meharsaad1430@gmail.com',
-    href: 'mailto:meharsaad1430@gmail.com',
+    handle: 'alex@example.com',
+    href: 'mailto:alex@example.com',
     external: false,
   },
   {
     id: 'ch-phone',
     label: 'Phone',
-    handle: '+92 324 870 8500',
-    href: 'tel:+923248708500',
+    handle: '+1 (555) 014-2090',
+    href: 'tel:+15550142090',
     external: false,
   },
   {
     id: 'ch-github',
     label: 'GitHub',
-    handle: 'github.com/saad1430',
-    href: 'https://github.com/saad1430/',
+    handle: 'github.com/example',
+    href: 'https://github.com/example',
     external: true,
   },
   {
     id: 'ch-linkedin',
     label: 'LinkedIn',
-    handle: 'linkedin.com/in/saad1430',
-    href: 'https://www.linkedin.com/in/saad1430/',
+    handle: 'linkedin.com/in/example',
+    href: 'https://www.linkedin.com/in/example/',
     external: true,
   },
 ];
 
 export const DEFAULT_PORTFOLIO_DATA: PortfolioDatabase = {
   profile: PROFILE_DATA,
+  layoutSettings: DEFAULT_LAYOUT_SETTINGS,
   heroMetrics: DEFAULT_HERO_METRICS,
   sectionVisibility: DEFAULT_SECTION_VISIBILITY,
   sectionCopy: DEFAULT_SECTION_COPY,
@@ -499,10 +510,34 @@ export const DEFAULT_PORTFOLIO_DATA: PortfolioDatabase = {
   contactChannels: CONTACT_CHANNELS,
 };
 
-export function normalizePortfolioData(raw: Partial<PortfolioDatabase> | null | undefined): PortfolioDatabase {
+export function normalizeLayoutSettings(
+  raw: Partial<LayoutSettings> | null | undefined
+): LayoutSettings {
+  const mode: LayoutMode = raw?.mode === 'wide' ? 'wide' : 'boxed';
+  const wideMaxWidthUnit: WideMaxWidthUnit = raw?.wideMaxWidthUnit === 'px' ? 'px' : '%';
+  const rawVal = Number(raw?.wideMaxWidthValue);
+
+  let wideMaxWidthValue: number;
+  if (wideMaxWidthUnit === 'px') {
+    const fallbackPx = 1600;
+    const candidate = Number.isFinite(rawVal) ? Math.round(rawVal) : fallbackPx;
+    wideMaxWidthValue = Math.min(3840, Math.max(960, candidate));
+  } else {
+    const fallbackPct = 95;
+    const candidate = Number.isFinite(rawVal) ? Math.round(rawVal) : fallbackPct;
+    wideMaxWidthValue = Math.min(100, Math.max(50, candidate));
+  }
+
+  return { mode, wideMaxWidthValue, wideMaxWidthUnit };
+}
+
+export function normalizePortfolioData(
+  raw: Partial<PortfolioDatabase> | null | undefined
+): PortfolioDatabase {
   const src = raw || {};
   return {
     profile: { ...DEFAULT_PORTFOLIO_DATA.profile, ...(src.profile || {}) },
+    layoutSettings: normalizeLayoutSettings(src.layoutSettings),
     heroMetrics: Array.isArray(src.heroMetrics)
       ? src.heroMetrics
       : DEFAULT_PORTFOLIO_DATA.heroMetrics,

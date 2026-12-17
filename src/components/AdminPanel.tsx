@@ -25,6 +25,7 @@ import {
   type EducationItem,
   type ExperienceItem,
   type HeroMetricItem,
+  type LayoutMode,
   type PortfolioDatabase,
   type ProjectCategory,
   type ProjectItem,
@@ -32,6 +33,7 @@ import {
   type SectionVisibility,
   type SkillGroup,
   type SubmittedInquiry,
+  type WideMaxWidthUnit,
 } from '../data/portfolioData';
 
 interface AdminPanelProps {
@@ -108,6 +110,7 @@ const PRESET_IMAGES = [
 
 const VISIBILITY_CONTROLS: { key: keyof SectionVisibility; label: string }[] = [
   { key: 'heroMetrics', label: 'Hero Metrics Strip' },
+  { key: 'downloadCv', label: 'Download CV (PDF) Button' },
   { key: 'projects', label: 'Projects Section' },
   { key: 'resume', label: 'Resume Section' },
   { key: 'experience', label: 'Work Experience' },
@@ -468,7 +471,7 @@ export default function AdminPanel({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'saad-portfolio-database.json';
+    a.download = 'portfolio-database.json';
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -480,7 +483,7 @@ export default function AdminPanel({
 
   const handleExportMysqlSql = () => {
     const sqlLines = [
-      '-- Muhammad Saad Portfolio Database Seed (MySQL)',
+      '-- Developer Portfolio Database Seed (MySQL)',
       'CREATE TABLE IF NOT EXISTS portfolio_documents (',
       '  doc_key VARCHAR(64) PRIMARY KEY,',
       '  payload LONGTEXT NOT NULL,',
@@ -517,7 +520,7 @@ export default function AdminPanel({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'saad-portfolio-mysql.sql';
+    a.download = 'portfolio-mysql.sql';
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -597,9 +600,9 @@ export default function AdminPanel({
       year: new Date().getFullYear().toString(),
       summary: 'Brief overview of the project goals and outcome.',
       description: 'Detailed explanation of the architecture, stack, and key engineering decisions.',
-      stack: ['Laravel', 'PHP', 'MySQL'],
+      stack: ['TypeScript', 'React', 'MySQL'],
       highlights: ['Key engineering milestone or delivered feature'],
-      primaryLanguage: 'PHP / Laravel',
+      primaryLanguage: 'TypeScript',
       hidden: false,
     };
     updateDraft((prev) => ({ ...prev, projects: [newProj, ...prev.projects] }));
@@ -623,9 +626,9 @@ export default function AdminPanel({
       aria-label={authStatus.authenticated ? 'Portfolio Editor' : 'Login'}
       className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/75 backdrop-blur-sm p-2 sm:p-6"
     >
-      <div className="flex h-full max-h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#09090b] amoled:bg-black text-zinc-950 dark:text-zinc-100 shadow-2xl">
+      <div className="flex h-full max-h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-zinc-200 dark:border-[#323743] amoled:border-zinc-800 bg-zinc-50 dark:bg-[#1a1c20] amoled:bg-black text-zinc-950 dark:text-zinc-100 shadow-2xl">
         {/* Top Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 amoled:bg-black px-5 py-4">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-200 dark:border-[#323743] amoled:border-zinc-800 bg-white dark:bg-[#22252c] amoled:bg-black px-5 py-4">
           <div className="min-w-0">
             <h2 className="font-display text-lg sm:text-xl font-bold tracking-tight">
               {authStatus.authenticated ? 'Portfolio Editor' : 'Login'}
@@ -665,7 +668,7 @@ export default function AdminPanel({
                 <button
                   type="button"
                   onClick={() => void handleLogout()}
-                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-zinc-200 dark:border-[#363b47] amoled:border-zinc-800 bg-white dark:bg-[#2a2e37] amoled:bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-[#333843] amoled:hover:bg-zinc-800 transition-colors cursor-pointer"
                 >
                   <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
                   <span className="hidden sm:inline">Sign Out</span>
@@ -677,7 +680,7 @@ export default function AdminPanel({
               type="button"
               onClick={onClose}
               aria-label="Close login modal"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 dark:border-[#363b47] amoled:border-zinc-800 bg-white dark:bg-[#2a2e37] amoled:bg-zinc-900 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-[#333843] amoled:hover:bg-zinc-800 transition-colors cursor-pointer"
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -687,7 +690,7 @@ export default function AdminPanel({
         {/* Body */}
         {!authStatus.authenticated ? (
           <div className="flex flex-1 items-center justify-center p-6 overflow-y-auto">
-            <div className="w-full max-w-md rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 amoled:bg-black p-6 sm:p-8 space-y-6">
+            <div className="w-full max-w-md rounded-2xl border border-zinc-200 dark:border-[#323743] amoled:border-zinc-800 bg-white dark:bg-[#22252c] amoled:bg-black p-6 sm:p-8 space-y-6">
               <div className="flex items-center gap-3">
                 <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400">
                   <LogIn className="h-5 w-5" aria-hidden="true" />
@@ -779,7 +782,7 @@ export default function AdminPanel({
         ) : (
           <div className="flex flex-1 flex-col md:flex-row overflow-hidden">
             {/* Sidebar Navigation */}
-            <aside className="border-b md:border-b-0 md:border-r border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 md:w-56 shrink-0 overflow-x-auto md:overflow-y-auto p-3">
+            <aside className="border-b md:border-b-0 md:border-r border-zinc-200 dark:border-[#323743] amoled:border-zinc-800 bg-white dark:bg-[#22252c] amoled:bg-black md:w-56 shrink-0 overflow-x-auto md:overflow-y-auto p-3">
               <nav className="flex md:flex-col gap-1">
                 {[
                   { id: 'projects', label: `Projects (${draft.projects.length})` },
@@ -888,13 +891,9 @@ export default function AdminPanel({
                       />
                     </div>
 
-                    <Field
-                      label="CV PDF Path / URL (leave blank to hide Download CV button)"
-                      value={draft.profile.cvPdfUrl}
-                      onChange={(v) =>
-                        updateDraft((p) => ({ ...p, profile: { ...p.profile, cvPdfUrl: v } }))
-                      }
-                    />
+                    <p className="rounded-lg border border-zinc-200 dark:border-[#363b47] amoled:border-zinc-800 bg-white dark:bg-[#22252c] amoled:bg-zinc-950 px-3.5 py-2.5 text-xs text-zinc-600 dark:text-zinc-300">
+                      Download CV generates a live PDF directly from your visible profile, projects, experience, education, skills, and certificates.
+                    </p>
 
                     <Field
                       label="Hero Headline"
@@ -931,6 +930,157 @@ export default function AdminPanel({
                         }))
                       }
                     />
+                  </div>
+
+                  {/* Site Container Width (Boxed / Wide) */}
+                  <div className="space-y-4 border-t border-zinc-200 dark:border-[#323743] amoled:border-zinc-800 pt-6">
+                    <div>
+                      <h3 className="font-display text-lg font-bold">Page Width Layout</h3>
+                      <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                        Choose between a classic boxed container (1152px) or a wide layout with custom percentage or pixel max-width.
+                      </p>
+                    </div>
+
+                    <div className="rounded-xl border border-zinc-200 dark:border-[#323743] amoled:border-zinc-800 bg-white dark:bg-[#22252c] amoled:bg-zinc-950 p-4 space-y-4">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {(
+                          [
+                            { id: 'boxed', label: 'Boxed (1152px)' },
+                            { id: 'wide', label: 'Wide (Custom Max Width)' },
+                          ] as { id: LayoutMode; label: string }[]
+                        ).map((opt) => {
+                          const active = draft.layoutSettings.mode === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() =>
+                                updateDraft((p) => ({
+                                  ...p,
+                                  layoutSettings: {
+                                    ...p.layoutSettings,
+                                    mode: opt.id,
+                                  },
+                                }))
+                              }
+                              className={`min-h-[38px] rounded-lg px-3.5 py-1.5 text-xs font-medium border transition-colors cursor-pointer ${
+                                active
+                                  ? 'border-blue-600 bg-blue-600 text-white'
+                                  : 'border-zinc-200 dark:border-[#363b47] amoled:border-zinc-800 bg-zinc-50 dark:bg-[#2a2e37] amoled:bg-zinc-900 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-[#333843]'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {draft.layoutSettings.mode === 'wide' && (
+                        <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-end border-t border-zinc-200/80 dark:border-[#323743] amoled:border-zinc-800 pt-4">
+                          <div className="sm:col-span-5">
+                            <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1.5">
+                              Max Width Value ({draft.layoutSettings.wideMaxWidthUnit === '%' ? '50–100%' : '960–3840px'})
+                            </label>
+                            <input
+                              type="number"
+                              min={draft.layoutSettings.wideMaxWidthUnit === '%' ? 50 : 960}
+                              max={draft.layoutSettings.wideMaxWidthUnit === '%' ? 100 : 3840}
+                              value={draft.layoutSettings.wideMaxWidthValue}
+                              onChange={(e) => {
+                                const parsed = Number(e.target.value);
+                                if (!Number.isFinite(parsed)) return;
+                                updateDraft((p) => ({
+                                  ...p,
+                                  layoutSettings: {
+                                    ...p.layoutSettings,
+                                    wideMaxWidthValue: parsed,
+                                  },
+                                }));
+                              }}
+                              onBlur={() =>
+                                updateDraft((p) => {
+                                  const unit = p.layoutSettings.wideMaxWidthUnit;
+                                  const raw = p.layoutSettings.wideMaxWidthValue;
+                                  const clamped =
+                                    unit === 'px'
+                                      ? Math.min(3840, Math.max(960, Math.round(raw || 1600)))
+                                      : Math.min(100, Math.max(50, Math.round(raw || 95)));
+                                  return {
+                                    ...p,
+                                    layoutSettings: { ...p.layoutSettings, wideMaxWidthValue: clamped },
+                                  };
+                                })
+                              }
+                              className="w-full min-h-[40px] rounded-lg border border-zinc-300 dark:border-[#363b47] amoled:border-zinc-800 bg-zinc-50 dark:bg-[#2a2e37] amoled:bg-zinc-900 px-3 py-2 text-sm text-zinc-950 dark:text-zinc-100 focus:border-blue-600 focus:outline-none"
+                            />
+                          </div>
+
+                          <div className="sm:col-span-4">
+                            <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1.5">
+                              Unit
+                            </label>
+                            <div className="flex items-center gap-1.5">
+                              {(['%', 'px'] as WideMaxWidthUnit[]).map((unit) => {
+                                const active = draft.layoutSettings.wideMaxWidthUnit === unit;
+                                return (
+                                  <button
+                                    key={unit}
+                                    type="button"
+                                    onClick={() =>
+                                      updateDraft((p) => ({
+                                        ...p,
+                                        layoutSettings: {
+                                          ...p.layoutSettings,
+                                          wideMaxWidthUnit: unit,
+                                          wideMaxWidthValue:
+                                            p.layoutSettings.wideMaxWidthUnit === unit
+                                              ? p.layoutSettings.wideMaxWidthValue
+                                              : unit === 'px'
+                                              ? 1600
+                                              : 95,
+                                        },
+                                      }))
+                                    }
+                                    className={`flex-1 min-h-[40px] rounded-lg border px-3 py-2 text-xs font-medium transition-colors cursor-pointer ${
+                                      active
+                                        ? 'border-blue-600 bg-blue-600 text-white'
+                                        : 'border-zinc-200 dark:border-[#363b47] amoled:border-zinc-800 bg-zinc-50 dark:bg-[#2a2e37] amoled:bg-zinc-900 text-zinc-700 dark:text-zinc-300'
+                                    }`}
+                                  >
+                                    {unit === '%' ? 'Percent (%)' : 'Pixels (px)'}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          <div className="sm:col-span-3 flex flex-wrap gap-1.5">
+                            {(draft.layoutSettings.wideMaxWidthUnit === '%'
+                              ? [90, 95, 100]
+                              : [1440, 1600, 1920]
+                            ).map((preset) => (
+                              <button
+                                key={preset}
+                                type="button"
+                                onClick={() =>
+                                  updateDraft((p) => ({
+                                    ...p,
+                                    layoutSettings: {
+                                      ...p.layoutSettings,
+                                      wideMaxWidthValue: preset,
+                                    },
+                                  }))
+                                }
+                                className="min-h-[34px] rounded-lg border border-zinc-200 dark:border-[#363b47] amoled:border-zinc-800 bg-zinc-50 dark:bg-[#2a2e37] amoled:bg-zinc-900 px-2.5 py-1 text-xs font-mono text-zinc-700 dark:text-zinc-300 hover:border-blue-500 cursor-pointer"
+                              >
+                                {preset}
+                                {draft.layoutSettings.wideMaxWidthUnit}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
                   </div>
 
                   {/* Hero Metrics Strip */}
@@ -1432,7 +1582,7 @@ export default function AdminPanel({
                           id: `exp-${Date.now()}`,
                           role: 'Software Developer',
                           organization: 'Company Name',
-                          location: 'Gujranwala, Pakistan',
+                          location: 'Remote',
                           period: '2025 — Present',
                           summary: 'Role overview and main responsibilities.',
                           deliverables: ['Delivered key application features'],
@@ -2275,7 +2425,7 @@ function Field({
         type="text"
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="w-full min-h-[40px] rounded-lg border border-zinc-300 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 px-3 py-2 text-sm text-zinc-950 dark:text-zinc-100 focus:border-blue-600 focus:outline-none"
+        className="w-full min-h-[40px] rounded-lg border border-zinc-300 dark:border-[#363b47] amoled:border-zinc-800 bg-zinc-50 dark:bg-[#2a2e37] amoled:bg-zinc-900 px-3 py-2 text-sm text-zinc-950 dark:text-zinc-100 focus:border-blue-600 focus:outline-none"
       />
     </div>
   );
@@ -2301,7 +2451,7 @@ function TextAreaField({
         rows={rows}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="w-full rounded-lg border border-zinc-300 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 px-3 py-2 text-sm text-zinc-950 dark:text-zinc-100 focus:border-blue-600 focus:outline-none resize-y"
+        className="w-full rounded-lg border border-zinc-300 dark:border-[#363b47] amoled:border-zinc-800 bg-zinc-50 dark:bg-[#2a2e37] amoled:bg-zinc-900 px-3 py-2 text-sm text-zinc-950 dark:text-zinc-100 focus:border-blue-600 focus:outline-none resize-y"
       />
     </div>
   );

@@ -4,32 +4,31 @@ import {
   type CertificateItem,
   type EducationItem,
   type ExperienceItem,
-  type ProfileSummary,
   type SectionCopy,
   type SectionVisibility,
   type SkillGroup,
 } from '../data/portfolioData';
 
 interface ResumeSectionProps {
-  profile: ProfileSummary;
   copy: SectionCopy;
   visibility: SectionVisibility;
   experience: ExperienceItem[];
   education: EducationItem[];
   certificates: CertificateItem[];
   skillGroups: SkillGroup[];
+  onDownloadCv: () => void;
 }
 
 type ResumeView = 'all' | 'experience' | 'skills';
 
 export default function ResumeSection({
-  profile,
   copy,
   visibility,
   experience,
   education,
   certificates,
   skillGroups,
+  onDownloadCv,
 }: ResumeSectionProps) {
   const [view, setView] = useState<ResumeView>('all');
 
@@ -46,8 +45,11 @@ export default function ResumeSection({
   };
 
   return (
-    <section id="resume" className="py-16 sm:py-20 border-b border-zinc-200 dark:border-zinc-800">
-      <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+    <section
+      id="resume"
+      className="py-16 sm:py-20 border-b border-zinc-200 dark:border-[#323743] amoled:border-zinc-800"
+    >
+      <div className="page-container px-4 sm:px-6 lg:px-8">
         {/* Header & Actions */}
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
           <div className="max-w-2xl">
@@ -64,7 +66,7 @@ export default function ResumeSection({
               <div
                 role="group"
                 aria-label="Filter resume sections"
-                className="flex items-center gap-1 rounded-lg bg-zinc-100 dark:bg-zinc-900 p-1 border border-zinc-200/80 dark:border-zinc-800"
+                className="flex items-center gap-1 rounded-lg bg-zinc-100 dark:bg-[#22252c] amoled:bg-zinc-900 p-1 border border-zinc-200/80 dark:border-[#323743] amoled:border-zinc-800"
               >
                 {[
                   { id: 'all', label: 'Full Resume' },
@@ -79,7 +81,7 @@ export default function ResumeSection({
                       onClick={() => setView(tab.id as ResumeView)}
                       className={`min-h-[36px] rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
                         active
-                          ? 'bg-white dark:bg-zinc-800 text-zinc-950 dark:text-zinc-50 shadow-sm'
+                          ? 'bg-white dark:bg-[#313641] amoled:bg-zinc-800 text-zinc-950 dark:text-zinc-50 shadow-sm'
                           : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-zinc-100'
                       }`}
                     >
@@ -90,15 +92,15 @@ export default function ResumeSection({
               </div>
             )}
 
-            {profile.cvPdfUrl && (
-              <a
-                href={profile.cvPdfUrl}
-                download="Muhammad_Saad_-_Software_Developer.pdf"
-                className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-3.5 py-2 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+            {visibility.downloadCv && (
+              <button
+                type="button"
+                onClick={onDownloadCv}
+                className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-zinc-200 dark:border-[#363b47] amoled:border-zinc-800 bg-white dark:bg-[#242830] amoled:bg-zinc-900 px-3.5 py-2 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-[#2d323d] amoled:hover:bg-zinc-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
               >
                 <Download className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Download CV (PDF)</span>
-              </a>
+              </button>
             )}
 
             <button
@@ -127,11 +129,11 @@ export default function ResumeSection({
             >
               {visibleExperience.length > 0 && (
                 <div>
-                  <h3 className="font-display text-xl font-bold text-zinc-950 dark:text-zinc-50 pb-4 border-b border-zinc-200 dark:border-zinc-800">
+                  <h3 className="font-display text-xl font-bold text-zinc-950 dark:text-zinc-50 pb-4 border-b border-zinc-200 dark:border-[#323743] amoled:border-zinc-800">
                     01. Work Experience
                   </h3>
 
-                  <div className="divide-y divide-zinc-200 dark:divide-zinc-800">
+                  <div className="divide-y divide-zinc-200 dark:divide-[#323743] amoled:divide-zinc-800">
                     {visibleExperience.map((exp) => (
                       <div key={exp.id} className="py-6 first:pt-6 last:pb-0">
                         <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-1">
@@ -159,7 +161,7 @@ export default function ResumeSection({
                           {exp.deliverables.map((point, idx) => (
                             <li
                               key={`${exp.id}-d-${idx}`}
-                              className="text-sm leading-relaxed text-zinc-600 dark:text-zinc-400 pl-4 relative before:content-['–'] before:absolute before:left-0 before:text-zinc-400 dark:before:text-zinc-600"
+                              className="text-sm leading-relaxed text-zinc-600 dark:text-zinc-300 amoled:text-zinc-400 pl-4 relative before:content-['–'] before:absolute before:left-0 before:text-zinc-400 dark:before:text-zinc-500"
                             >
                               {point}
                             </li>
@@ -173,11 +175,11 @@ export default function ResumeSection({
 
               {visibleEducation.length > 0 && (
                 <div>
-                  <h3 className="font-display text-xl font-bold text-zinc-950 dark:text-zinc-50 pb-4 border-b border-zinc-200 dark:border-zinc-800">
+                  <h3 className="font-display text-xl font-bold text-zinc-950 dark:text-zinc-50 pb-4 border-b border-zinc-200 dark:border-[#323743] amoled:border-zinc-800">
                     02. Education
                   </h3>
 
-                  <div className="divide-y divide-zinc-200 dark:divide-zinc-800">
+                  <div className="divide-y divide-zinc-200 dark:divide-[#323743] amoled:divide-zinc-800">
                     {visibleEducation.map((edu) => (
                       <div key={edu.id} className="py-6 first:pt-6 last:pb-0">
                         <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-1">
@@ -192,7 +194,7 @@ export default function ResumeSection({
                           {edu.institution}
                         </p>
                         {edu.notes && (
-                          <p className="mt-3 text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
+                          <p className="mt-3 text-sm leading-relaxed text-zinc-600 dark:text-zinc-300 amoled:text-zinc-400">
                             {edu.notes}
                           </p>
                         )}
@@ -214,7 +216,7 @@ export default function ResumeSection({
               }
             >
               {visibleSkills.length > 0 && (
-                <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 amoled:bg-black p-6 sm:p-8 space-y-8">
+                <div className="rounded-2xl border border-zinc-200 dark:border-[#323743] amoled:border-zinc-800 bg-white dark:bg-[#22252c] amoled:bg-black p-6 sm:p-8 space-y-8">
                   <div>
                     <h3 className="font-display text-xl font-bold text-zinc-950 dark:text-zinc-50">
                       03. Technical Skills
@@ -224,7 +226,7 @@ export default function ResumeSection({
                     </p>
                   </div>
 
-                  <div className="space-y-6 divide-y divide-zinc-100 dark:divide-zinc-900">
+                  <div className="space-y-6 divide-y divide-zinc-100 dark:divide-[#2e333e] amoled:divide-zinc-900">
                     {visibleSkills.map((group) => (
                       <div key={group.id} className="pt-6 first:pt-0">
                         <h4 className="text-xs font-semibold text-blue-600 dark:text-blue-400">
@@ -254,12 +256,12 @@ export default function ResumeSection({
               )}
 
               {visibleCertificates.length > 0 && (
-                <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 amoled:bg-black p-6 sm:p-8 space-y-6">
+                <div className="rounded-2xl border border-zinc-200 dark:border-[#323743] amoled:border-zinc-800 bg-white dark:bg-[#22252c] amoled:bg-black p-6 sm:p-8 space-y-6">
                   <h3 className="font-display text-xl font-bold text-zinc-950 dark:text-zinc-50">
                     04. Certificates
                   </h3>
 
-                  <div className="divide-y divide-zinc-100 dark:divide-zinc-900">
+                  <div className="divide-y divide-zinc-100 dark:divide-[#2e333e] amoled:divide-zinc-900">
                     {visibleCertificates.map((cert) => (
                       <div key={cert.id} className="py-3.5 first:pt-0 last:pb-0">
                         <div className="flex items-baseline justify-between gap-3">

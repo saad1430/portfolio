@@ -124,7 +124,7 @@ async function isAuthorizedOwner(user: OAuthAdminUser): Promise<boolean> {
     const allowedEmails =
       envEmails.length > 0
         ? envEmails
-        : [portfolio.profile.email.trim().toLowerCase(), 'chalbhaag.420@gmail.com'].filter(Boolean);
+        : [portfolio.profile.email.trim().toLowerCase()].filter(Boolean);
     return Boolean(user.email && allowedEmails.includes(user.email.toLowerCase()));
   }
 
@@ -132,7 +132,7 @@ async function isAuthorizedOwner(user: OAuthAdminUser): Promise<boolean> {
   const allowedEmails =
     envEmails.length > 0
       ? envEmails
-      : [portfolio.profile.email.trim().toLowerCase(), 'chalbhaag.420@gmail.com'].filter(Boolean);
+      : [portfolio.profile.email.trim().toLowerCase()].filter(Boolean);
   return Boolean(user.email && allowedEmails.includes(user.email.toLowerCase()));
 }
 
@@ -175,7 +175,7 @@ function validatePortfolioPayload(body: unknown): PortfolioDatabase | null {
   if (
     !isSafeUrl(p.profileUrl) ||
     !isSafeUrl(p.linkedinUrl) ||
-    !isSafeUrl(p.cvPdfUrl, true) ||
+    (p.cvPdfUrl && !isSafeUrl(p.cvPdfUrl, true)) ||
     !isSafeUrl(p.heroImageUrl, true)
   ) {
     return null;
