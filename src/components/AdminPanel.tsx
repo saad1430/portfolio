@@ -6,17 +6,20 @@ import {
   ArrowUpRight,
   Check,
   CheckCircle2,
+  Coffee,
   Copy,
   Database,
   Download,
   Eye,
   EyeOff,
   Github,
+  Heart,
   Info,
   LogIn,
   LogOut,
   Plus,
   RefreshCw,
+  Rocket,
   RotateCcw,
   Save,
   Star,
@@ -40,6 +43,7 @@ import {
   type ProjectVisibility,
   type SkillGroup,
   type SubmittedInquiry,
+  type SupportLinksPlacement,
   type WideMaxWidthUnit,
 } from '../data/portfolioData';
 import { getDisplayAccountLabel, type AuthState, type OAuthUserSummary } from '../utils/auth';
@@ -803,6 +807,17 @@ export default function AdminPanel({
     : githubProfileUrl
     ? `${githubProfileUrl.replace(/\/+$/, '')}?tab=repositories`
     : TEMPLATE_REPO_URL;
+  const visitorPatreonUrl =
+    data.supportLinks?.patreonUrl && /^https?:\/\//i.test(data.supportLinks.patreonUrl.trim())
+      ? data.supportLinks.patreonUrl.trim()
+      : '';
+  const visitorKofiUrl =
+    data.supportLinks?.kofiUrl && /^https?:\/\//i.test(data.supportLinks.kofiUrl.trim())
+      ? data.supportLinks.kofiUrl.trim()
+      : '';
+  const visitorVercelUrl = /^https:\/\/github\.com\/[^/]+\/[^/?#]+/i.test(rawStarRepoUrl)
+    ? `https://vercel.com/new/clone?repository-url=${encodeURIComponent(rawStarRepoUrl)}`
+    : VERCEL_DEPLOY_URL;
 
   const sidebarTabs: { id: AdminTab; label: string; count?: number }[] = [
     { id: 'profile', label: 'Profile' },
@@ -1240,6 +1255,49 @@ export default function AdminPanel({
                 </span>
                 <ArrowUpRight className="h-4 w-4 text-zinc-400 shrink-0" aria-hidden="true" />
               </a>
+
+              {visitorPatreonUrl && (
+                <a
+                  href={visitorPatreonUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex w-full min-h-[46px] items-center justify-between gap-2.5 rounded-lg border border-zinc-200 dark:border-[#363b47] amoled:border-zinc-800 bg-white dark:bg-[#22252c] amoled:bg-zinc-950 hover:bg-zinc-100 dark:hover:bg-[#2c313b] px-4 py-2.5 text-sm font-medium text-zinc-900 dark:text-zinc-100 transition-colors"
+                >
+                  <span className="inline-flex items-center gap-2.5">
+                    <Heart className="h-4 w-4 text-rose-500 shrink-0" aria-hidden="true" />
+                    <span>Support on Patreon</span>
+                  </span>
+                  <ArrowUpRight className="h-4 w-4 text-zinc-400 shrink-0" aria-hidden="true" />
+                </a>
+              )}
+
+              {visitorKofiUrl && (
+                <a
+                  href={visitorKofiUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex w-full min-h-[46px] items-center justify-between gap-2.5 rounded-lg border border-zinc-200 dark:border-[#363b47] amoled:border-zinc-800 bg-white dark:bg-[#22252c] amoled:bg-zinc-950 hover:bg-zinc-100 dark:hover:bg-[#2c313b] px-4 py-2.5 text-sm font-medium text-zinc-900 dark:text-zinc-100 transition-colors"
+                >
+                  <span className="inline-flex items-center gap-2.5">
+                    <Coffee className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0" aria-hidden="true" />
+                    <span>Buy a Coffee on Ko-fi</span>
+                  </span>
+                  <ArrowUpRight className="h-4 w-4 text-zinc-400 shrink-0" aria-hidden="true" />
+                </a>
+              )}
+
+              <a
+                href={visitorVercelUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex w-full min-h-[46px] items-center justify-between gap-2.5 rounded-lg bg-zinc-950 dark:bg-zinc-100 hover:bg-zinc-800 dark:hover:bg-zinc-200 px-4 py-2.5 text-sm font-medium text-white dark:text-zinc-950 transition-colors"
+              >
+                <span className="inline-flex items-center gap-2.5">
+                  <Rocket className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>Deploy Own Copy on Vercel</span>
+                </span>
+                <ArrowUpRight className="h-4 w-4 opacity-70 shrink-0" aria-hidden="true" />
+              </a>
             </div>
           </div>
         ) : (
@@ -1398,6 +1456,84 @@ export default function AdminPanel({
                           )
                         }
                       />
+                    </div>
+                  </div>
+
+                  <div className="space-y-4 border-t border-zinc-200 dark:border-[#323743] amoled:border-zinc-800 pt-6">
+                    <div>
+                      <h4 className="font-display text-base font-bold">Support Links (Patreon &amp; Ko-fi)</h4>
+                      <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                        Choose where added support links appear. When set, they are also shown in the signed-in visitor account panel.
+                      </p>
+                    </div>
+
+                    <div className="rounded-xl border border-zinc-200 dark:border-[#323743] amoled:border-zinc-800 bg-white dark:bg-[#22252c] amoled:bg-zinc-950 p-4 space-y-4">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <Field
+                          label="Patreon URL (optional)"
+                          placeholder="https://www.patreon.com/yourhandle"
+                          value={draft.supportLinks.patreonUrl}
+                          onChange={(v) =>
+                            updateDraft(
+                              (p) => ({
+                                ...p,
+                                supportLinks: { ...p.supportLinks, patreonUrl: v },
+                              }),
+                              'supportLinks.patreonUrl'
+                            )
+                          }
+                        />
+                        <Field
+                          label="Ko-fi URL (optional)"
+                          placeholder="https://ko-fi.com/yourhandle"
+                          value={draft.supportLinks.kofiUrl}
+                          onChange={(v) =>
+                            updateDraft(
+                              (p) => ({
+                                ...p,
+                                supportLinks: { ...p.supportLinks, kofiUrl: v },
+                              }),
+                              'supportLinks.kofiUrl'
+                            )
+                          }
+                        />
+                      </div>
+
+                      <div className="space-y-2 pt-1 border-t border-zinc-200/80 dark:border-[#323743] amoled:border-zinc-800">
+                        <p className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                          Show Links In
+                        </p>
+                        <div className="flex flex-wrap items-center gap-2">
+                          {(
+                            [
+                              { id: 'navbar', label: 'Navbar' },
+                              { id: 'footer', label: 'Footer' },
+                              { id: 'both', label: 'Both' },
+                            ] as { id: SupportLinksPlacement; label: string }[]
+                          ).map((opt) => {
+                            const active = draft.supportLinks.placement === opt.id;
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() =>
+                                  updateDraft((p) => ({
+                                    ...p,
+                                    supportLinks: { ...p.supportLinks, placement: opt.id },
+                                  }))
+                                }
+                                className={`min-h-[36px] rounded-lg border px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                                  active
+                                    ? 'border-blue-600 bg-blue-600 text-white'
+                                    : 'border-zinc-200 dark:border-[#363b47] amoled:border-zinc-800 bg-zinc-50 dark:bg-[#2a2e37] amoled:bg-zinc-900 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-[#333843]'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
                     </div>
                   </div>
 

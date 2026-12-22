@@ -98,6 +98,10 @@ Open `http://localhost:3000`.
 | `MYSQL_USER` | Optional | MySQL username. |
 | `MYSQL_PASSWORD` | Optional | MySQL password. |
 | `MYSQL_DATABASE` | Optional | MySQL database name. |
+| `DISCORD_WEBHOOK_URL` | Optional | Discord HTTPS webhook URL to receive instant contact form alerts. |
+| `SLACK_WEBHOOK_URL` | Optional | Slack incoming webhook URL (`hooks.slack.com`) for contact alerts. |
+| `CUSTOM_WEBHOOK_URL` | Optional | Custom HTTPS endpoint to receive JSON contact inquiry payloads. |
+| `CUSTOM_WEBHOOK_SECRET` | Optional | HMAC-SHA256 signing secret sent as `X-Webhook-Signature` for custom webhooks. |
 
 > Never commit your `.env` file or real secrets to GitHub.
 

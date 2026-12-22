@@ -1,16 +1,37 @@
 import { ArrowUpRight, SlidersHorizontal, User } from 'lucide-react';
-import { type ProfileSummary, type SectionVisibility } from '../data/portfolioData';
+import {
+  type ProfileSummary,
+  type SectionVisibility,
+  type SupportLinksSettings,
+} from '../data/portfolioData';
 import { getDisplayAccountLabel, type OAuthUserSummary } from '../utils/auth';
 
 interface FooterProps {
   profile: ProfileSummary;
+  supportLinks: SupportLinksSettings;
   visibility: SectionVisibility;
   authUser: OAuthUserSummary | null;
   onOpenAdmin: () => void;
 }
 
-export default function Footer({ profile, visibility, authUser, onOpenAdmin }: FooterProps) {
+export default function Footer({
+  profile,
+  supportLinks,
+  visibility,
+  authUser,
+  onOpenAdmin,
+}: FooterProps) {
   const accountLabel = getDisplayAccountLabel(authUser);
+  const showSupportInFooter =
+    supportLinks.placement === 'footer' || supportLinks.placement === 'both';
+  const safePatreonUrl =
+    showSupportInFooter && /^https?:\/\//i.test(supportLinks.patreonUrl.trim())
+      ? supportLinks.patreonUrl.trim()
+      : '';
+  const safeKofiUrl =
+    showSupportInFooter && /^https?:\/\//i.test(supportLinks.kofiUrl.trim())
+      ? supportLinks.kofiUrl.trim()
+      : '';
 
   return (
     <footer className="border-t border-zinc-200 dark:border-[#323743] amoled:border-zinc-800 bg-zinc-50 dark:bg-[#1a1c20] amoled:bg-black py-8">
@@ -67,6 +88,28 @@ export default function Footer({ profile, visibility, authUser, onOpenAdmin }: F
               className="inline-flex min-h-[36px] items-center gap-1 font-medium text-zinc-800 dark:text-zinc-200 hover:text-blue-600 dark:hover:text-blue-400 transition-colors"
             >
               <span>GitHub</span>
+              <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </a>
+          )}
+          {safePatreonUrl && (
+            <a
+              href={safePatreonUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex min-h-[36px] items-center gap-1 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors"
+            >
+              <span>Patreon</span>
+              <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </a>
+          )}
+          {safeKofiUrl && (
+            <a
+              href={safeKofiUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex min-h-[36px] items-center gap-1 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors"
+            >
+              <span>Ko-fi</span>
               <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
             </a>
           )}

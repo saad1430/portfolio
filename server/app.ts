@@ -27,6 +27,7 @@ import {
 } from './metaHtml.ts';
 import { getAppVersionInfo } from './appMeta.ts';
 import { buildLlmTxt, buildRobotsTxt, buildSitemapXml } from './seoFiles.ts';
+import { sendInquiryWebhooks } from './webhooks.ts';
 import {
   SESSION_COOKIE_NAME,
   SESSION_TTL_MS,
@@ -223,6 +224,15 @@ function validatePortfolioPayload(body: unknown): PortfolioDatabase | null {
     !isSafeUrl(p.heroImageUrl, true)
   ) {
     return null;
+  }
+
+  if (candidate.supportLinks && typeof candidate.supportLinks === 'object') {
+    if (
+      (candidate.supportLinks.patreonUrl && !isSafeUrl(candidate.supportLinks.patreonUrl)) ||
+      (candidate.supportLinks.kofiUrl && !isSafeUrl(candidate.supportLinks.kofiUrl))
+    ) {
+      return null;
+    }
   }
 
   if (
@@ -797,6 +807,18 @@ export function createApiApp(): Express {
       };
 
       const saved = await createInquiry(inquiry);
+      const portfolio = await readPortfolio().catch(() => DEFAULT_PORTFOLIO_DATA);
+      try {
+        await sendInquiryWebhooks(saved, {
+          name: portfolio.profile.name || 'Portfolio',
+          url: resolveRequestOrigin(req),
+        });
+      } catch (webhookError) {
+        console.warn(
+          '[webhook] dispatch skipped:',
+          webhookError instanceof Error ? webhookError.name : 'Error'
+        );
+      }
       res.status(201).json({ inquiry: saved });
     } catch (error) {
       console.error('Failed to save inquiry:', error);

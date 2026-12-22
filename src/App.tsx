@@ -270,6 +270,7 @@ export default function App() {
       <Navbar
         brandName={portfolioData.profile.name}
         githubUrl={portfolioData.profile.profileUrl}
+        supportLinks={portfolioData.supportLinks}
         visibility={vis}
         theme={theme}
         onSelectTheme={setTheme}
@@ -317,6 +318,7 @@ export default function App() {
 
       <Footer
         profile={portfolioData.profile}
+        supportLinks={portfolioData.supportLinks}
         visibility={vis}
         authUser={authStatus.authenticated ? authStatus.user : null}
         onOpenAdmin={() => setLoginOpen(true)}

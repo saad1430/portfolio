@@ -79,6 +79,14 @@ export interface SeoSettings {
   allowAiCrawlers: boolean;
 }
 
+export type SupportLinksPlacement = 'navbar' | 'footer' | 'both';
+
+export interface SupportLinksSettings {
+  patreonUrl: string;
+  kofiUrl: string;
+  placement: SupportLinksPlacement;
+}
+
 export interface ProfileSummary {
   name: string;
   shortName: string;
@@ -145,6 +153,7 @@ export interface PortfolioDatabase {
   profile: ProfileSummary;
   layoutSettings: LayoutSettings;
   seo: SeoSettings;
+  supportLinks: SupportLinksSettings;
   heroMetrics: HeroMetricItem[];
   sectionVisibility: SectionVisibility;
   sectionCopy: SectionCopy;
@@ -180,6 +189,12 @@ export const DEFAULT_SEO_SETTINGS: SeoSettings = {
   keywords: [],
   aiSummary: '',
   allowAiCrawlers: true,
+};
+
+export const DEFAULT_SUPPORT_LINKS: SupportLinksSettings = {
+  patreonUrl: '',
+  kofiUrl: '',
+  placement: 'footer',
 };
 
 export const PROFILE_DATA: ProfileSummary = {
@@ -518,6 +533,7 @@ export const DEFAULT_PORTFOLIO_DATA: PortfolioDatabase = {
   profile: PROFILE_DATA,
   layoutSettings: DEFAULT_LAYOUT_SETTINGS,
   seo: DEFAULT_SEO_SETTINGS,
+  supportLinks: DEFAULT_SUPPORT_LINKS,
   heroMetrics: DEFAULT_HERO_METRICS,
   sectionVisibility: DEFAULT_SECTION_VISIBILITY,
   sectionCopy: DEFAULT_SECTION_COPY,
@@ -570,6 +586,20 @@ export function normalizeSeoSettings(
   };
 }
 
+export function normalizeSupportLinksSettings(
+  raw: Partial<SupportLinksSettings> | null | undefined
+): SupportLinksSettings {
+  const placement: SupportLinksPlacement =
+    raw?.placement === 'navbar' || raw?.placement === 'both' || raw?.placement === 'footer'
+      ? raw.placement
+      : 'footer';
+  return {
+    patreonUrl: typeof raw?.patreonUrl === 'string' ? raw.patreonUrl.trim().slice(0, 300) : '',
+    kofiUrl: typeof raw?.kofiUrl === 'string' ? raw.kofiUrl.trim().slice(0, 300) : '',
+    placement,
+  };
+}
+
 export function normalizePortfolioData(
   raw: Partial<PortfolioDatabase> | null | undefined
 ): PortfolioDatabase {
@@ -578,6 +608,7 @@ export function normalizePortfolioData(
     profile: { ...DEFAULT_PORTFOLIO_DATA.profile, ...(src.profile || {}) },
     layoutSettings: normalizeLayoutSettings(src.layoutSettings),
     seo: normalizeSeoSettings(src.seo),
+    supportLinks: normalizeSupportLinksSettings(src.supportLinks),
     heroMetrics: Array.isArray(src.heroMetrics)
       ? src.heroMetrics
       : DEFAULT_PORTFOLIO_DATA.heroMetrics,

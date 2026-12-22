@@ -430,7 +430,17 @@ export default function ContactSection({
 
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-1">
                       <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                        Direct email: <span className="font-mono text-zinc-700 dark:text-zinc-300">{profile.email}</span>
+                        Direct email:{' '}
+                        {profile.email?.trim() ? (
+                          <a
+                            href={`mailto:${profile.email.trim()}`}
+                            className="font-mono text-zinc-700 dark:text-zinc-300 hover:text-blue-600 dark:hover:text-blue-400 underline-offset-4 hover:underline transition-colors"
+                          >
+                            {profile.email.trim()}
+                          </a>
+                        ) : (
+                          <span className="font-mono text-zinc-700 dark:text-zinc-300">—</span>
+                        )}
                       </p>
 
                       <button

@@ -1,10 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, Check, Contrast, Menu, Monitor, Moon, Sun, X } from 'lucide-react';
-import { type SectionVisibility, type ThemePreference } from '../data/portfolioData';
+import {
+  type SectionVisibility,
+  type SupportLinksSettings,
+  type ThemePreference,
+} from '../data/portfolioData';
 
 interface NavbarProps {
   brandName: string;
   githubUrl: string;
+  supportLinks: SupportLinksSettings;
   visibility: SectionVisibility;
   theme: ThemePreference;
   onSelectTheme: (theme: ThemePreference) => void;
@@ -25,6 +30,7 @@ const THEME_OPTIONS: {
 export default function Navbar({
   brandName,
   githubUrl,
+  supportLinks,
   visibility,
   theme,
   onSelectTheme,
@@ -33,11 +39,24 @@ export default function Navbar({
   const [themeMenuOpen, setThemeMenuOpen] = useState(false);
   const themeMenuRef = useRef<HTMLDivElement | null>(null);
 
+  const showSupportInNav =
+    supportLinks.placement === 'navbar' || supportLinks.placement === 'both';
+  const safePatreonUrl =
+    showSupportInNav && /^https?:\/\//i.test(supportLinks.patreonUrl.trim())
+      ? supportLinks.patreonUrl.trim()
+      : '';
+  const safeKofiUrl =
+    showSupportInNav && /^https?:\/\//i.test(supportLinks.kofiUrl.trim())
+      ? supportLinks.kofiUrl.trim()
+      : '';
+
   const navLinks = [
     visibility.projects ? { label: 'Projects', href: '#projects', external: false } : null,
     visibility.resume ? { label: 'Resume', href: '#resume', external: false } : null,
     visibility.contact ? { label: 'Contact', href: '#contact', external: false } : null,
     githubUrl ? { label: 'GitHub', href: githubUrl, external: true } : null,
+    safePatreonUrl ? { label: 'Patreon', href: safePatreonUrl, external: true } : null,
+    safeKofiUrl ? { label: 'Ko-fi', href: safeKofiUrl, external: true } : null,
   ].filter(Boolean) as { label: string; href: string; external: boolean }[];
 
   useEffect(() => {
