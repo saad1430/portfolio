@@ -75,6 +75,14 @@ export default function App() {
     isOwner: false,
     user: null,
     providers: { github: false, google: false },
+    setup: {
+      ownerGithub: false,
+      ownerGoogle: false,
+      hasOwner: false,
+      githubOAuth: false,
+      googleOAuth: false,
+      hasAnyOAuth: false,
+    },
   });
   const [contactPrefill, setContactPrefill] = useState<ContactPrefill | null>(null);
   const [loginOpen, setLoginOpen] = useState<boolean>(() => {
@@ -93,14 +101,26 @@ export default function App() {
           headers: tokenToUse ? { Authorization: `Bearer ${tokenToUse}` } : undefined,
         });
         const json = await res.json();
+        const githubOAuth = Boolean(json.setup?.githubOAuth ?? json.providers?.github);
+        const googleOAuth = Boolean(json.setup?.googleOAuth ?? json.providers?.google);
+        const ownerGithub = Boolean(json.setup?.ownerGithub);
+        const ownerGoogle = Boolean(json.setup?.ownerGoogle);
         setAuthStatus({
           loading: false,
           authenticated: Boolean(json.authenticated),
           isOwner: Boolean(json.isOwner),
           user: json.user || null,
           providers: {
-            github: Boolean(json.providers?.github),
-            google: Boolean(json.providers?.google),
+            github: githubOAuth,
+            google: googleOAuth,
+          },
+          setup: {
+            ownerGithub,
+            ownerGoogle,
+            hasOwner: Boolean(json.setup?.hasOwner ?? (ownerGithub || ownerGoogle)),
+            githubOAuth,
+            googleOAuth,
+            hasAnyOAuth: Boolean(json.setup?.hasAnyOAuth ?? (githubOAuth || googleOAuth)),
           },
         });
         if (typeof json.engine === 'string') {

@@ -22,7 +22,7 @@ export default function Footer({ profile, visibility, authUser, onOpenAdmin }: F
           <p className="text-[11px] text-zinc-500/90 dark:text-zinc-400/90">
             Template designed by{' '}
             <a
-              href="https://github.com/saad1430"
+              href="https://github.com/saad1430/portfolio"
               target="_blank"
               rel="noopener noreferrer"
               className="font-medium text-zinc-700 dark:text-zinc-300 hover:text-blue-600 dark:hover:text-blue-400 underline-offset-4 hover:underline"

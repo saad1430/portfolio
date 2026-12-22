@@ -141,32 +141,41 @@ function parseCsvEnv(envKey: string): string[] {
     .filter(Boolean);
 }
 
-async function isAuthorizedOwner(user: OAuthAdminUser): Promise<boolean> {
-  const portfolio = await readPortfolio().catch(() => DEFAULT_PORTFOLIO_DATA);
+function getAuthSetupStatus() {
+  const ownerGithub = parseCsvEnv('ADMIN_GITHUB_LOGIN').length > 0;
+  const ownerGoogle = parseCsvEnv('ADMIN_GOOGLE_EMAIL').length > 0;
+  const githubOAuth = Boolean(
+    process.env['GITHUB_CLIENT_ID']?.trim() && process.env['GITHUB_CLIENT_SECRET']?.trim()
+  );
+  const googleOAuth = Boolean(
+    process.env['GOOGLE_CLIENT_ID']?.trim() && process.env['GOOGLE_CLIENT_SECRET']?.trim()
+  );
+  return {
+    ownerGithub,
+    ownerGoogle,
+    hasOwner: ownerGithub || ownerGoogle,
+    githubOAuth,
+    googleOAuth,
+    hasAnyOAuth: githubOAuth || googleOAuth,
+  };
+}
 
-  if (user.provider === 'github') {
-    const envLogins = parseCsvEnv('ADMIN_GITHUB_LOGIN');
-    const allowedLogins =
-      envLogins.length > 0
-        ? envLogins
-        : [portfolio.profile.login.trim().toLowerCase()].filter(Boolean);
-    if (allowedLogins.includes(user.handle.toLowerCase())) {
-      return true;
-    }
-    const envEmails = parseCsvEnv('ADMIN_GOOGLE_EMAIL');
-    const allowedEmails =
-      envEmails.length > 0
-        ? envEmails
-        : [portfolio.profile.email.trim().toLowerCase()].filter(Boolean);
-    return Boolean(user.email && allowedEmails.includes(user.email.toLowerCase()));
+async function isAuthorizedOwner(user: OAuthAdminUser): Promise<boolean> {
+  const envLogins = parseCsvEnv('ADMIN_GITHUB_LOGIN');
+  const envEmails = parseCsvEnv('ADMIN_GOOGLE_EMAIL');
+
+  if (envLogins.length === 0 && envEmails.length === 0) {
+    return false;
   }
 
-  const envEmails = parseCsvEnv('ADMIN_GOOGLE_EMAIL');
-  const allowedEmails =
-    envEmails.length > 0
-      ? envEmails
-      : [portfolio.profile.email.trim().toLowerCase()].filter(Boolean);
-  return Boolean(user.email && allowedEmails.includes(user.email.toLowerCase()));
+  if (user.provider === 'github') {
+    if (envLogins.length > 0 && envLogins.includes(user.handle.toLowerCase())) {
+      return true;
+    }
+    return Boolean(user.email && envEmails.length > 0 && envEmails.includes(user.email.toLowerCase()));
+  }
+
+  return Boolean(user.email && envEmails.length > 0 && envEmails.includes(user.email.toLowerCase()));
 }
 
 function detectImageType(buffer: Buffer): { ext: string; mime: string } | null {
@@ -448,14 +457,16 @@ export function createApiApp(): Express {
     try {
       const user = await getAuthenticatedUser(req);
       const isOwner = user ? await isAuthorizedOwner(user) : false;
+      const setup = getAuthSetupStatus();
       res.json({
         authenticated: Boolean(user),
         isOwner,
         user,
         providers: {
-          github: Boolean(process.env['GITHUB_CLIENT_ID'] && process.env['GITHUB_CLIENT_SECRET']),
-          google: Boolean(process.env['GOOGLE_CLIENT_ID'] && process.env['GOOGLE_CLIENT_SECRET']),
+          github: setup.githubOAuth,
+          google: setup.googleOAuth,
         },
+        setup,
         callbackUrl: getRedirectUri('/auth/callback'),
         engine: getStorageEngine(),
       });
@@ -472,6 +483,15 @@ export function createApiApp(): Express {
 
     if (!provider) {
       res.status(400).json({ error: 'Specify provider=github or provider=google.' });
+      return;
+    }
+
+    const setup = getAuthSetupStatus();
+    if (!setup.hasOwner) {
+      res.status(400).json({
+        error:
+          'Configure ADMIN_GITHUB_LOGIN or ADMIN_GOOGLE_EMAIL in environment variables before enabling login.',
+      });
       return;
     }
 

@@ -5,6 +5,8 @@ import {
   ArrowUp,
   ArrowUpRight,
   Check,
+  CheckCircle2,
+  Copy,
   Download,
   Eye,
   EyeOff,
@@ -13,6 +15,7 @@ import {
   LogIn,
   LogOut,
   Plus,
+  RefreshCw,
   RotateCcw,
   Save,
   Star,
@@ -140,6 +143,8 @@ export default function AdminPanel({
   // OAuth UI state
   const [connectingProvider, setConnectingProvider] = useState<'github' | 'google' | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [copiedCallback, setCopiedCallback] = useState(false);
+  const [checkingConfig, setCheckingConfig] = useState(false);
   const popupRef = useRef<Window | null>(null);
   const pollTimerRef = useRef<number | null>(null);
   const pendingNonceRef = useRef<string | null>(null);
@@ -594,7 +599,48 @@ export default function AdminPanel({
 
   const isOwnerSession = authStatus.authenticated && authStatus.isOwner;
   const isVisitorSession = authStatus.authenticated && !authStatus.isOwner;
+  const showGitHubLogin = Boolean(authStatus.setup?.githubOAuth ?? authStatus.providers.github);
+  const showGoogleLogin = Boolean(authStatus.setup?.googleOAuth ?? authStatus.providers.google);
+  const hasOwnerConfigured = Boolean(authStatus.setup?.hasOwner);
+  const hasAnyOAuthConfigured = Boolean(
+    authStatus.setup?.hasAnyOAuth ?? (showGitHubLogin || showGoogleLogin)
+  );
+  const needsOwnerSetup = !authStatus.authenticated && !authStatus.loading && !hasOwnerConfigured;
+  const needsOAuthSetup =
+    !authStatus.authenticated && !authStatus.loading && hasOwnerConfigured && !hasAnyOAuthConfigured;
+  const needsSetup = needsOwnerSetup || needsOAuthSetup;
+
+  const callbackUrlDisplay =
+    typeof window !== 'undefined' ? `${window.location.origin}/auth/callback` : '/auth/callback';
+
+  const handleCopyCallbackUrl = async () => {
+    try {
+      await navigator.clipboard.writeText(callbackUrlDisplay);
+      setCopiedCallback(true);
+      window.setTimeout(() => setCopiedCallback(false), 1800);
+    } catch {
+      setCopiedCallback(false);
+    }
+  };
+
+  const handleRecheckConfig = async () => {
+    setCheckingConfig(true);
+    try {
+      await refreshAuthStatus();
+    } finally {
+      setCheckingConfig(false);
+    }
+  };
+
   const accountLabel = getDisplayAccountLabel(authStatus.user);
+  const dialogTitle = isOwnerSession
+    ? 'Portfolio Editor'
+    : isVisitorSession
+    ? accountLabel
+    : needsSetup
+    ? 'Login Setup Required'
+    : 'Login';
+
   const safeAvatarUrl =
     authStatus.user?.avatarUrl && /^https:\/\//i.test(authStatus.user.avatarUrl)
       ? authStatus.user.avatarUrl
@@ -617,19 +663,23 @@ export default function AdminPanel({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={isOwnerSession ? 'Portfolio Editor' : isVisitorSession ? accountLabel : 'Login'}
+      aria-label={dialogTitle}
       className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/75 backdrop-blur-sm p-2 sm:p-6"
     >
       <div
         className={`flex w-full flex-col overflow-hidden rounded-2xl border border-zinc-200 dark:border-[#323743] amoled:border-zinc-800 bg-zinc-50 dark:bg-[#1a1c20] amoled:bg-black text-zinc-950 dark:text-zinc-100 shadow-2xl ${
-          isOwnerSession ? 'h-full max-h-[92vh] max-w-6xl' : 'max-h-[92vh] max-w-md'
+          isOwnerSession
+            ? 'h-full max-h-[92vh] max-w-6xl'
+            : needsSetup
+            ? 'max-h-[92vh] max-w-lg'
+            : 'max-h-[92vh] max-w-md'
         }`}
       >
         {/* Top Bar */}
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-200 dark:border-[#323743] amoled:border-zinc-800 bg-white dark:bg-[#22252c] amoled:bg-black px-5 py-4">
           <div className="min-w-0">
             <h2 className="font-display text-lg sm:text-xl font-bold tracking-tight truncate">
-              {isOwnerSession ? 'Portfolio Editor' : isVisitorSession ? accountLabel : 'Login'}
+              {dialogTitle}
             </h2>
             {isOwnerSession && authStatus.user && (
               <p className="text-xs text-zinc-500 dark:text-zinc-400">
@@ -694,86 +744,253 @@ export default function AdminPanel({
 
         {/* Body */}
         {!authStatus.authenticated ? (
-          <div className="p-6 sm:p-7 overflow-y-auto space-y-6">
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400">
-                <LogIn className="h-5 w-5" aria-hidden="true" />
-              </div>
-              <div>
-                <h3 className="font-display text-lg font-bold">Login</h3>
-              </div>
-            </div>
-
+          <div className="p-6 sm:p-7 overflow-y-auto space-y-5">
             {authStatus.loading ? (
-              <p className="text-sm text-zinc-500 dark:text-zinc-400">Checking session status...</p>
-            ) : (
-              <div className="space-y-3">
-                <button
-                  type="button"
-                  onClick={() => void handleOAuthLogin('github')}
-                  disabled={connectingProvider !== null}
-                  className="flex w-full min-h-[46px] items-center justify-center gap-3 rounded-lg border border-zinc-300 dark:border-zinc-800 bg-zinc-950 hover:bg-zinc-800 dark:bg-zinc-100 dark:hover:bg-zinc-200 text-sm font-medium text-white dark:text-zinc-950 transition-colors cursor-pointer disabled:opacity-60"
-                >
-                  <Github className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span>
-                    {connectingProvider === 'github'
-                      ? 'Connecting GitHub...'
-                      : 'Login with GitHub'}
-                  </span>
-                </button>
+              <p className="text-sm text-zinc-500 dark:text-zinc-400">
+                Checking login configuration...
+              </p>
+            ) : needsOwnerSetup ? (
+              <div className="space-y-4">
+                <p className="text-sm leading-relaxed text-zinc-600 dark:text-zinc-300">
+                  Login is disabled until a default owner account is configured. Follow the steps
+                  below, then restart or redeploy your app.
+                </p>
 
-                <button
-                  type="button"
-                  onClick={() => void handleOAuthLogin('google')}
-                  disabled={connectingProvider !== null}
-                  className="flex w-full min-h-[46px] items-center justify-center gap-3 rounded-lg border border-zinc-300 dark:border-zinc-800 bg-white hover:bg-zinc-100 dark:bg-zinc-900 dark:hover:bg-zinc-800 text-sm font-medium text-zinc-900 dark:text-zinc-100 transition-colors cursor-pointer disabled:opacity-60"
-                >
-                  <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                    <path
-                      fill="#4285F4"
-                      d="M23.745 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-8.97Z"
-                    />
-                    <path
-                      fill="#34A853"
-                      d="M12 24c3.3 0 6.08-1.09 8.105-2.96l-3.88-3.05c-1.09.73-2.48 1.16-4.225 1.16-3.25 0-6.01-2.19-6.995-5.14H1.05v3.14C3.065 21.15 7.21 24 12 24Z"
-                    />
-                    <path
-                      fill="#FBBC05"
-                      d="M5.005 14.01A7.19 7.19 0 0 1 4.62 12c0-.7.13-1.37.385-2.01V6.85H1.05A11.98 11.98 0 0 0 0 12c0 1.93.46 3.75 1.05 5.15l3.955-3.14Z"
-                    />
-                    <path
-                      fill="#EA4335"
-                      d="M12 4.75c1.8 0 3.41.62 4.68 1.84l3.51-3.51C18.075 1.19 15.295 0 12 0 7.21 0 3.065 2.85 1.05 6.85l3.955 3.14C5.99 6.94 8.75 4.75 12 4.75Z"
-                    />
-                  </svg>
-                  <span>
-                    {connectingProvider === 'google'
-                      ? 'Connecting Google...'
-                      : 'Login with Google'}
-                  </span>
-                </button>
+                <div className="rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/70 dark:bg-amber-950/25 p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-amber-800 dark:text-amber-300">
+                      Step 1 of 2 · Default Owner User
+                    </h3>
+                    <span className="text-[11px] font-medium text-amber-700 dark:text-amber-400">
+                      Required
+                    </span>
+                  </div>
+                  <ol className="list-decimal list-inside space-y-2 text-xs leading-relaxed text-zinc-700 dark:text-zinc-300">
+                    <li>
+                      Open your environment variables (local{' '}
+                      <code className="font-mono text-[11px] bg-white/80 dark:bg-zinc-900 px-1 py-0.5 rounded">
+                        .env
+                      </code>
+                      , Vercel Project Settings → Environment Variables, or hosting Secrets).
+                    </li>
+                    <li>
+                      Add at least one of the following variables (comma-separated for multiple):
+                      <div className="mt-2 space-y-1.5 rounded-lg border border-amber-200/80 dark:border-amber-900/40 bg-white dark:bg-[#1f2228] p-2.5 font-mono text-[11px] text-zinc-800 dark:text-zinc-200">
+                        <div>ADMIN_GITHUB_LOGIN=your_github_username</div>
+                        <div>ADMIN_GOOGLE_EMAIL=you@example.com</div>
+                      </div>
+                    </li>
+                    <li>Save the variable(s) and restart or redeploy the application.</li>
+                  </ol>
+                </div>
 
-                {authError && (
-                  <div
-                    role="alert"
-                    className="rounded-lg border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/30 p-3 text-xs text-red-700 dark:text-red-300"
+                <div className="flex items-center justify-between rounded-xl border border-zinc-200 dark:border-[#323743] amoled:border-zinc-800 bg-white dark:bg-[#22252c] amoled:bg-zinc-950 px-4 py-3 text-xs">
+                  <span className="font-medium text-zinc-700 dark:text-zinc-300">
+                    Step 2 of 2 · GitHub or Google OAuth Keys
+                  </span>
+                  <span
+                    className={`font-medium ${
+                      hasAnyOAuthConfigured
+                        ? 'text-emerald-700 dark:text-emerald-400'
+                        : 'text-zinc-500 dark:text-zinc-400'
+                    }`}
                   >
-                    <div className="flex items-start gap-1.5">
-                      <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
-                      <span>{authError}</span>
+                    {hasAnyOAuthConfigured ? 'Ready' : 'Next'}
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => void handleRecheckConfig()}
+                  disabled={checkingConfig}
+                  className="flex w-full min-h-[42px] items-center justify-center gap-2 rounded-lg border border-zinc-300 dark:border-[#363b47] bg-white dark:bg-[#22252c] hover:bg-zinc-100 dark:hover:bg-[#2c313b] px-4 py-2 text-xs font-medium text-zinc-800 dark:text-zinc-200 transition-colors cursor-pointer disabled:opacity-60"
+                >
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 ${checkingConfig ? 'animate-spin' : ''}`}
+                    aria-hidden="true"
+                  />
+                  <span>{checkingConfig ? 'Checking...' : 'Check Configuration'}</span>
+                </button>
+              </div>
+            ) : needsOAuthSetup ? (
+              <div className="space-y-4">
+                <div className="flex items-center gap-2.5 rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/70 dark:bg-emerald-950/25 px-4 py-3 text-xs text-emerald-800 dark:text-emerald-300">
+                  <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>
+                    Step 1 complete · Default owner configured (
+                    {[
+                      authStatus.setup.ownerGithub ? 'ADMIN_GITHUB_LOGIN' : null,
+                      authStatus.setup.ownerGoogle ? 'ADMIN_GOOGLE_EMAIL' : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' & ')}
+                    )
+                  </span>
+                </div>
+
+                <div className="rounded-xl border border-zinc-200 dark:border-[#323743] amoled:border-zinc-800 bg-white dark:bg-[#22252c] amoled:bg-zinc-950 p-4 space-y-3.5">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-blue-600 dark:text-blue-400">
+                    Step 2 of 2 · Add OAuth Client ID & Secret
+                  </h3>
+                  <p className="text-xs leading-relaxed text-zinc-600 dark:text-zinc-300">
+                    Configure at least one provider below using this callback URL:
+                  </p>
+
+                  <div className="flex items-center gap-2 rounded-lg border border-zinc-200 dark:border-[#363b47] bg-zinc-50 dark:bg-[#1a1c20] px-3 py-2">
+                    <code className="flex-1 min-w-0 font-mono text-[11px] text-zinc-800 dark:text-zinc-200 break-all">
+                      {callbackUrlDisplay}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyCallbackUrl()}
+                      className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-zinc-300 dark:border-[#3f4654] bg-white dark:bg-[#2a2e37] px-2 text-[11px] font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-[#343a45] transition-colors cursor-pointer"
+                    >
+                      {copiedCallback ? (
+                        <>
+                          <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                          <span>Copied</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3 w-3" aria-hidden="true" />
+                          <span>Copy</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+
+                  <div className="space-y-3 pt-1 text-xs leading-relaxed text-zinc-700 dark:text-zinc-300">
+                    <div className="rounded-lg border border-zinc-200/80 dark:border-[#323743] p-3 space-y-1">
+                      <p className="font-semibold text-zinc-900 dark:text-zinc-100">
+                        GitHub OAuth App
+                      </p>
+                      <p className="text-zinc-600 dark:text-zinc-400">
+                        GitHub → Settings → Developer settings → OAuth Apps → New OAuth App. Paste
+                        the callback URL above, then set:
+                      </p>
+                      <p className="font-mono text-[11px] text-zinc-800 dark:text-zinc-200 pt-0.5">
+                        GITHUB_CLIENT_ID &amp; GITHUB_CLIENT_SECRET
+                      </p>
+                    </div>
+
+                    <div className="rounded-lg border border-zinc-200/80 dark:border-[#323743] p-3 space-y-1">
+                      <p className="font-semibold text-zinc-900 dark:text-zinc-100">
+                        Google OAuth Client
+                      </p>
+                      <p className="text-zinc-600 dark:text-zinc-400">
+                        Google Cloud Console → APIs &amp; Services → Credentials → Create OAuth
+                        client ID (Web application). Add the callback URL as an Authorized redirect
+                        URI, then set:
+                      </p>
+                      <p className="font-mono text-[11px] text-zinc-800 dark:text-zinc-200 pt-0.5">
+                        GOOGLE_CLIENT_ID &amp; GOOGLE_CLIENT_SECRET
+                      </p>
                     </div>
                   </div>
-                )}
 
-                {(!authStatus.providers.github || !authStatus.providers.google) && !authError && (
-                  <p className="text-[11px] leading-relaxed text-zinc-500 dark:text-zinc-400 pt-1">
-                    OAuth Callback URL:{' '}
-                    <code className="font-mono text-zinc-700 dark:text-zinc-300 break-all">
-                      {`${window.location.origin}/auth/callback`}
-                    </code>
-                  </p>
-                )}
+                  {authStatus.setup.ownerGithub && !authStatus.setup.ownerGoogle && (
+                    <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                      Tip: Since only <code className="font-mono">ADMIN_GITHUB_LOGIN</code> is set,
+                      configure GitHub OAuth (or add <code className="font-mono">ADMIN_GOOGLE_EMAIL</code>{' '}
+                      to sign in with Google as owner).
+                    </p>
+                  )}
+                  {!authStatus.setup.ownerGithub && authStatus.setup.ownerGoogle && (
+                    <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                      Tip: Since only <code className="font-mono">ADMIN_GOOGLE_EMAIL</code> is set,
+                      configure Google OAuth (or add <code className="font-mono">ADMIN_GITHUB_LOGIN</code>{' '}
+                      to sign in with GitHub as owner).
+                    </p>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => void handleRecheckConfig()}
+                  disabled={checkingConfig}
+                  className="flex w-full min-h-[42px] items-center justify-center gap-2 rounded-lg border border-zinc-300 dark:border-[#363b47] bg-white dark:bg-[#22252c] hover:bg-zinc-100 dark:hover:bg-[#2c313b] px-4 py-2 text-xs font-medium text-zinc-800 dark:text-zinc-200 transition-colors cursor-pointer disabled:opacity-60"
+                >
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 ${checkingConfig ? 'animate-spin' : ''}`}
+                    aria-hidden="true"
+                  />
+                  <span>{checkingConfig ? 'Checking...' : 'Check Configuration'}</span>
+                </button>
               </div>
+            ) : (
+              <>
+                <div className="flex items-center gap-3">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400">
+                    <LogIn className="h-5 w-5" aria-hidden="true" />
+                  </div>
+                  <div>
+                    <h3 className="font-display text-lg font-bold">Login</h3>
+                  </div>
+                </div>
+
+                <div className="space-y-3">
+                  {showGitHubLogin && (
+                    <button
+                      type="button"
+                      onClick={() => void handleOAuthLogin('github')}
+                      disabled={connectingProvider !== null}
+                      className="flex w-full min-h-[46px] items-center justify-center gap-3 rounded-lg border border-zinc-300 dark:border-zinc-800 bg-zinc-950 hover:bg-zinc-800 dark:bg-zinc-100 dark:hover:bg-zinc-200 text-sm font-medium text-white dark:text-zinc-950 transition-colors cursor-pointer disabled:opacity-60"
+                    >
+                      <Github className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      <span>
+                        {connectingProvider === 'github'
+                          ? 'Connecting GitHub...'
+                          : 'Login with GitHub'}
+                      </span>
+                    </button>
+                  )}
+
+                  {showGoogleLogin && (
+                    <button
+                      type="button"
+                      onClick={() => void handleOAuthLogin('google')}
+                      disabled={connectingProvider !== null}
+                      className="flex w-full min-h-[46px] items-center justify-center gap-3 rounded-lg border border-zinc-300 dark:border-zinc-800 bg-white hover:bg-zinc-100 dark:bg-zinc-900 dark:hover:bg-zinc-800 text-sm font-medium text-zinc-900 dark:text-zinc-100 transition-colors cursor-pointer disabled:opacity-60"
+                    >
+                      <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                        <path
+                          fill="#4285F4"
+                          d="M23.745 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-8.97Z"
+                        />
+                        <path
+                          fill="#34A853"
+                          d="M12 24c3.3 0 6.08-1.09 8.105-2.96l-3.88-3.05c-1.09.73-2.48 1.16-4.225 1.16-3.25 0-6.01-2.19-6.995-5.14H1.05v3.14C3.065 21.15 7.21 24 12 24Z"
+                        />
+                        <path
+                          fill="#FBBC05"
+                          d="M5.005 14.01A7.19 7.19 0 0 1 4.62 12c0-.7.13-1.37.385-2.01V6.85H1.05A11.98 11.98 0 0 0 0 12c0 1.93.46 3.75 1.05 5.15l3.955-3.14Z"
+                        />
+                        <path
+                          fill="#EA4335"
+                          d="M12 4.75c1.8 0 3.41.62 4.68 1.84l3.51-3.51C18.075 1.19 15.295 0 12 0 7.21 0 3.065 2.85 1.05 6.85l3.955 3.14C5.99 6.94 8.75 4.75 12 4.75Z"
+                        />
+                      </svg>
+                      <span>
+                        {connectingProvider === 'google'
+                          ? 'Connecting Google...'
+                          : 'Login with Google'}
+                      </span>
+                    </button>
+                  )}
+
+                  {authError && (
+                    <div
+                      role="alert"
+                      className="rounded-lg border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/30 p-3 text-xs text-red-700 dark:text-red-300"
+                    >
+                      <div className="flex items-start gap-1.5">
+                        <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+                        <span>{authError}</span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </>
             )}
           </div>
         ) : isVisitorSession && authStatus.user ? (

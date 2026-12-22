@@ -6,12 +6,22 @@ export interface OAuthUserSummary {
   avatarUrl?: string;
 }
 
+export interface AuthSetupStatus {
+  ownerGithub: boolean;
+  ownerGoogle: boolean;
+  hasOwner: boolean;
+  githubOAuth: boolean;
+  googleOAuth: boolean;
+  hasAnyOAuth: boolean;
+}
+
 export interface AuthState {
   loading: boolean;
   authenticated: boolean;
   isOwner: boolean;
   user: OAuthUserSummary | null;
   providers: { github: boolean; google: boolean };
+  setup: AuthSetupStatus;
 }
 
 export interface ContactPrefill {
