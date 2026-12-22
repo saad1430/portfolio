@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import Navbar from './components/Navbar';
 import Hero from './components/Hero';
 import ProjectsSection from './components/ProjectsSection';
@@ -14,6 +14,7 @@ import {
   type ProjectItem,
   type ThemePreference,
 } from './data/portfolioData';
+import { type AuthState, type ContactPrefill } from './utils/auth';
 import { downloadPortfolioCvPdf } from './utils/generateCvPdf';
 
 function applyThemeClasses(pref: ThemePreference) {
@@ -31,7 +32,23 @@ function applyThemeClasses(pref: ThemePreference) {
   }
 }
 
+function readBootstrappedPortfolio(): { data: PortfolioDatabase; hydrated: boolean } {
+  if (typeof document !== 'undefined') {
+    try {
+      const el = document.getElementById('__INITIAL_PORTFOLIO__');
+      if (el?.textContent) {
+        const parsed = JSON.parse(el.textContent) as Partial<PortfolioDatabase>;
+        return { data: normalizePortfolioData(parsed), hydrated: true };
+      }
+    } catch {
+      // Fall back to default + /api/portfolio fetch
+    }
+  }
+  return { data: DEFAULT_PORTFOLIO_DATA, hydrated: false };
+}
+
 export default function App() {
+  const [initialBootstrap] = useState(readBootstrappedPortfolio);
   const [theme, setTheme] = useState<ThemePreference>(() => {
     if (typeof window !== 'undefined') {
       try {
@@ -48,16 +65,59 @@ export default function App() {
     return 'system';
   });
 
-  const [portfolioData, setPortfolioData] = useState<PortfolioDatabase>(DEFAULT_PORTFOLIO_DATA);
+  const [portfolioData, setPortfolioData] = useState<PortfolioDatabase>(initialBootstrap.data);
   const [storageEngine, setStorageEngine] = useState<string>('local-nosql');
   const [selectedProject, setSelectedProject] = useState<ProjectItem | null>(null);
   const [sessionToken, setSessionToken] = useState<string | null>(null);
+  const [authStatus, setAuthStatus] = useState<AuthState>({
+    loading: true,
+    authenticated: false,
+    isOwner: false,
+    user: null,
+    providers: { github: false, google: false },
+  });
+  const [contactPrefill, setContactPrefill] = useState<ContactPrefill | null>(null);
   const [loginOpen, setLoginOpen] = useState<boolean>(() => {
     if (typeof window !== 'undefined') {
       return window.location.hash === '#login' || window.location.hash === '#admin';
     }
     return false;
   });
+
+  const refreshAuthStatus = useCallback(
+    async (overrideToken?: string | null) => {
+      const tokenToUse = overrideToken !== undefined ? overrideToken : sessionToken;
+      try {
+        const res = await fetch('/api/auth/status', {
+          credentials: 'include',
+          headers: tokenToUse ? { Authorization: `Bearer ${tokenToUse}` } : undefined,
+        });
+        const json = await res.json();
+        setAuthStatus({
+          loading: false,
+          authenticated: Boolean(json.authenticated),
+          isOwner: Boolean(json.isOwner),
+          user: json.user || null,
+          providers: {
+            github: Boolean(json.providers?.github),
+            google: Boolean(json.providers?.google),
+          },
+        });
+        if (typeof json.engine === 'string') {
+          setStorageEngine(json.engine);
+        }
+      } catch {
+        setAuthStatus((prev) => ({
+          ...prev,
+          loading: false,
+          authenticated: false,
+          isOwner: false,
+          user: null,
+        }));
+      }
+    },
+    [sessionToken]
+  );
 
   useEffect(() => {
     applyThemeClasses(theme);
@@ -98,6 +158,11 @@ export default function App() {
   }, [portfolioData.profile.name, portfolioData.profile.role, portfolioData.seo]);
 
   useEffect(() => {
+    void refreshAuthStatus();
+  }, [refreshAuthStatus]);
+
+  useEffect(() => {
+    if (initialBootstrap.hydrated) return;
     let active = true;
     fetch('/api/portfolio')
       .then((res) => res.json())
@@ -116,7 +181,7 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [initialBootstrap.hydrated]);
 
   useEffect(() => {
     const handleHashChange = () => {
@@ -133,6 +198,28 @@ export default function App() {
     if (window.location.hash === '#login' || window.location.hash === '#admin') {
       window.history.replaceState(null, '', window.location.pathname + window.location.search);
     }
+  };
+
+  const handleUseAccountInContact = () => {
+    if (!authStatus.user) return;
+    setContactPrefill({
+      name: authStatus.user.name || authStatus.user.handle || '',
+      email: authStatus.user.email || '',
+      nonce: Date.now(),
+    });
+    handleCloseLogin();
+    window.requestAnimationFrame(() => {
+      const section = document.getElementById('contact');
+      if (section) {
+        section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+      window.setTimeout(() => {
+        const messageField = document.getElementById('contact-message');
+        if (messageField instanceof HTMLTextAreaElement) {
+          messageField.focus({ preventScroll: true });
+        }
+      }, 350);
+    });
   };
 
   const handleDownloadCv = () => {
@@ -188,6 +275,8 @@ export default function App() {
             copy={portfolioData.sectionCopy}
             visibility={vis}
             contactChannels={portfolioData.contactChannels}
+            authUser={authStatus.authenticated ? authStatus.user : null}
+            contactPrefill={contactPrefill}
           />
         )}
       </main>
@@ -195,6 +284,7 @@ export default function App() {
       <Footer
         profile={portfolioData.profile}
         visibility={vis}
+        authUser={authStatus.authenticated ? authStatus.user : null}
         onOpenAdmin={() => setLoginOpen(true)}
       />
 
@@ -208,8 +298,12 @@ export default function App() {
         data={portfolioData}
         storageEngine={storageEngine}
         sessionToken={sessionToken}
+        authStatus={authStatus}
+        onSetAuthStatus={setAuthStatus}
+        onRefreshAuthStatus={refreshAuthStatus}
         onSetSessionToken={setSessionToken}
         onDataSaved={(updated) => setPortfolioData(normalizePortfolioData(updated))}
+        onUseAccountInContact={handleUseAccountInContact}
         onClose={handleCloseLogin}
       />
     </div>

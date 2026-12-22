@@ -303,8 +303,25 @@ export function buildPortfolioMetaTags(portfolio: PortfolioDatabase, origin: str
     '\\u003c'
   );
 
+  const layout = portfolio.layoutSettings;
+  const maxWidthCss =
+    layout?.mode === 'wide'
+      ? `${Math.round(Number(layout.wideMaxWidthValue) || 95)}${
+          layout.wideMaxWidthUnit === 'px' ? 'px' : '%'
+        }`
+      : '72rem';
+  const safeMaxWidthCss = /^\d+(%|px|rem)$/.test(maxWidthCss) ? maxWidthCss : '72rem';
+
+  const initialPortfolioJson = JSON.stringify(portfolio)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/&/g, '\\u0026')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+
   const lines: string[] = [
     `<title>${escapeHtmlText(title)}</title>`,
+    `<style>:root{--page-max-width:${safeMaxWidthCss};}</style>`,
     `<link rel="canonical" href="${escapeHtmlAttr(canonicalUrl)}" />`,
     `<link rel="alternate" type="text/plain" title="LLMs Context" href="${escapeHtmlAttr(`${canonicalUrl}llms.txt`)}" />`,
     `<link rel="alternate" type="text/plain" title="LLM Context" href="${escapeHtmlAttr(`${canonicalUrl}llm.txt`)}" />`,
@@ -336,6 +353,9 @@ export function buildPortfolioMetaTags(portfolio: PortfolioDatabase, origin: str
   }
 
   lines.push(`<script type="application/ld+json">${jsonLd}</script>`);
+  lines.push(
+    `<script id="__INITIAL_PORTFOLIO__" type="application/json">${initialPortfolioJson}</script>`
+  );
 
   return lines.join('\n    ');
 }

@@ -1,13 +1,17 @@
-import { ArrowUpRight, SlidersHorizontal } from 'lucide-react';
+import { ArrowUpRight, SlidersHorizontal, User } from 'lucide-react';
 import { type ProfileSummary, type SectionVisibility } from '../data/portfolioData';
+import { getDisplayAccountLabel, type OAuthUserSummary } from '../utils/auth';
 
 interface FooterProps {
   profile: ProfileSummary;
   visibility: SectionVisibility;
+  authUser: OAuthUserSummary | null;
   onOpenAdmin: () => void;
 }
 
-export default function Footer({ profile, visibility, onOpenAdmin }: FooterProps) {
+export default function Footer({ profile, visibility, authUser, onOpenAdmin }: FooterProps) {
+  const accountLabel = getDisplayAccountLabel(authUser);
+
   return (
     <footer className="border-t border-zinc-200 dark:border-[#323743] amoled:border-zinc-800 bg-zinc-50 dark:bg-[#1a1c20] amoled:bg-black py-8">
       <div className="page-container px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-zinc-500 dark:text-zinc-400">
@@ -69,10 +73,15 @@ export default function Footer({ profile, visibility, onOpenAdmin }: FooterProps
           <button
             type="button"
             onClick={onOpenAdmin}
-            className="inline-flex min-h-[36px] items-center gap-1 font-medium text-zinc-700 dark:text-zinc-300 hover:text-blue-600 dark:hover:text-blue-400 transition-colors cursor-pointer"
+            title={authUser ? `Signed in as ${accountLabel}` : 'Login'}
+            className="inline-flex min-h-[36px] max-w-[200px] items-center gap-1.5 font-medium text-zinc-700 dark:text-zinc-300 hover:text-blue-600 dark:hover:text-blue-400 transition-colors cursor-pointer"
           >
-            <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Login</span>
+            {authUser ? (
+              <User className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            ) : (
+              <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            )}
+            <span className="truncate">{accountLabel}</span>
           </button>
         </div>
       </div>

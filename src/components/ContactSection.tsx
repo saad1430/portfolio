@@ -1,4 +1,4 @@
-import { useState, FormEvent } from 'react';
+import { useEffect, useState, FormEvent } from 'react';
 import {
   AlertCircle,
   ArrowUpRight,
@@ -7,6 +7,7 @@ import {
   Mail,
   MapPin,
   Send,
+  UserCheck,
 } from 'lucide-react';
 import {
   type ContactChannel,
@@ -15,12 +16,15 @@ import {
   type SectionVisibility,
   type SubmittedInquiry,
 } from '../data/portfolioData';
+import { getDisplayAccountLabel, type ContactPrefill, type OAuthUserSummary } from '../utils/auth';
 
 interface ContactSectionProps {
   profile: ProfileSummary;
   copy: SectionCopy;
   visibility: SectionVisibility;
   contactChannels: ContactChannel[];
+  authUser: OAuthUserSummary | null;
+  contactPrefill: ContactPrefill | null;
 }
 
 interface FormState {
@@ -42,6 +46,8 @@ export default function ContactSection({
   copy,
   visibility,
   contactChannels,
+  authUser,
+  contactPrefill,
 }: ContactSectionProps) {
   const [form, setForm] = useState<FormState>({
     name: '',
@@ -56,6 +62,37 @@ export default function ContactSection({
   const [lastSubmitted, setLastSubmitted] = useState<SubmittedInquiry | null>(null);
 
   const visibleChannels = contactChannels.filter((c) => !c.hidden);
+
+  useEffect(() => {
+    if (!contactPrefill) return;
+    setLastSubmitted(null);
+    setForm((prev) => ({
+      ...prev,
+      name: contactPrefill.name || prev.name,
+      email: contactPrefill.email || prev.email,
+    }));
+    setErrors((prev) => ({
+      ...prev,
+      name: contactPrefill.name ? undefined : prev.name,
+      email: contactPrefill.email ? undefined : prev.email,
+    }));
+  }, [contactPrefill]);
+
+  const handleApplyAuthUser = () => {
+    if (!authUser) return;
+    const nextName = authUser.name || authUser.handle || '';
+    const nextEmail = authUser.email || '';
+    setForm((prev) => ({
+      ...prev,
+      name: nextName || prev.name,
+      email: nextEmail || prev.email,
+    }));
+    setErrors((prev) => ({
+      ...prev,
+      name: nextName ? undefined : prev.name,
+      email: nextEmail ? undefined : prev.email,
+    }));
+  };
 
   const validate = (): FormErrors => {
     const next: FormErrors = {};
@@ -256,6 +293,22 @@ export default function ContactSection({
                   </div>
                 ) : (
                   <form onSubmit={handleSubmit} noValidate className="space-y-5">
+                    {authUser && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-200 dark:border-[#363b47] amoled:border-zinc-800 bg-zinc-50 dark:bg-[#2a2e37] amoled:bg-zinc-900/70 px-3.5 py-2.5">
+                        <p className="text-xs text-zinc-600 dark:text-zinc-300 truncate">
+                          Signed in as <span className="font-medium text-zinc-900 dark:text-zinc-100">{getDisplayAccountLabel(authUser)}</span>
+                        </p>
+                        <button
+                          type="button"
+                          onClick={handleApplyAuthUser}
+                          className="inline-flex min-h-[34px] items-center gap-1.5 rounded-md border border-zinc-300 dark:border-[#424959] amoled:border-zinc-700 bg-white dark:bg-[#22252c] amoled:bg-black px-3 py-1 text-xs font-medium text-zinc-800 dark:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-[#313641] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                        >
+                          <UserCheck className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" aria-hidden="true" />
+                          <span>Use my account info</span>
+                        </button>
+                      </div>
+                    )}
+
                     {submitError && (
                       <div
                         role="alert"

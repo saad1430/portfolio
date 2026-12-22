@@ -93,6 +93,7 @@ export interface ProfileSummary {
   heroImageAlt: string;
   profileUrl: string;
   linkedinUrl: string;
+  portfolioRepoUrl?: string;
   cvPdfUrl?: string;
 }
 

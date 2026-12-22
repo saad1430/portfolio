@@ -121,6 +121,11 @@ async function requireAdmin(req: Request, res: Response, next: NextFunction): Pr
       res.status(401).json({ error: 'Login required.' });
       return;
     }
+    const owner = await isAuthorizedOwner(user);
+    if (!owner) {
+      res.status(403).json({ error: 'Only the portfolio owner can perform this action.' });
+      return;
+    }
     next();
   } catch (err) {
     next(err);
@@ -203,6 +208,7 @@ function validatePortfolioPayload(body: unknown): PortfolioDatabase | null {
   if (
     !isSafeUrl(p.profileUrl) ||
     !isSafeUrl(p.linkedinUrl) ||
+    (p.portfolioRepoUrl && !isSafeUrl(p.portfolioRepoUrl)) ||
     (p.cvPdfUrl && !isSafeUrl(p.cvPdfUrl, true)) ||
     !isSafeUrl(p.heroImageUrl, true)
   ) {
@@ -441,8 +447,10 @@ export function createApiApp(): Express {
   app.get('/api/auth/status', async (req, res) => {
     try {
       const user = await getAuthenticatedUser(req);
+      const isOwner = user ? await isAuthorizedOwner(user) : false;
       res.json({
         authenticated: Boolean(user),
+        isOwner,
         user,
         providers: {
           github: Boolean(process.env['GITHUB_CLIENT_ID'] && process.env['GITHUB_CLIENT_SECRET']),
@@ -577,16 +585,6 @@ export function createApiApp(): Express {
           ? await exchangeGitHubCode(code, redirectUri)
           : await exchangeGoogleCode(code, redirectUri);
 
-      const authorized = await isAuthorizedOwner(oauthUser);
-      if (!authorized) {
-        const msg = 'This account is not authorized to manage this portfolio.';
-        res
-          .status(403)
-          .type('html')
-          .send(renderOAuthCallbackHtml({ type: 'OAUTH_AUTH_ERROR', error: msg }, msg));
-        return;
-      }
-
       if (stateNonceCookie) {
         const sessionToken = createAdminSessionToken(oauthUser);
         await saveAuthSession(sha256Hex(sessionToken), oauthUser, Date.now() + SESSION_TTL_MS);
@@ -639,12 +637,13 @@ export function createApiApp(): Express {
     }
 
     const sessionToken = createAdminSessionToken(user);
+    const isOwner = await isAuthorizedOwner(user);
     await saveAuthSession(sha256Hex(sessionToken), user, Date.now() + SESSION_TTL_MS);
     res.cookie(SESSION_COOKIE_NAME, sessionToken, {
       ...BASE_COOKIE_OPTIONS,
       maxAge: SESSION_TTL_MS,
     });
-    res.json({ authenticated: true, user, appToken: sessionToken });
+    res.json({ authenticated: true, isOwner, user, appToken: sessionToken });
   });
 
   app.post('/api/auth/logout', async (req, res) => {

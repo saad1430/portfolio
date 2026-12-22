@@ -1,8 +1,9 @@
-import { ChangeEvent, useCallback, useEffect, useRef, useState } from 'react';
+import { ChangeEvent, Dispatch, SetStateAction, useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowDown,
   ArrowUp,
+  ArrowUpRight,
   Check,
   Download,
   Eye,
@@ -14,8 +15,10 @@ import {
   Plus,
   RotateCcw,
   Save,
+  Star,
   Trash2,
   Upload,
+  UserCheck,
   X,
 } from 'lucide-react';
 import {
@@ -35,30 +38,20 @@ import {
   type SubmittedInquiry,
   type WideMaxWidthUnit,
 } from '../data/portfolioData';
+import { getDisplayAccountLabel, type AuthState, type OAuthUserSummary } from '../utils/auth';
 
 interface AdminPanelProps {
   isOpen: boolean;
   data: PortfolioDatabase;
   storageEngine: string;
   sessionToken: string | null;
+  authStatus: AuthState;
+  onSetAuthStatus: Dispatch<SetStateAction<AuthState>>;
+  onRefreshAuthStatus: (overrideToken?: string | null) => Promise<void>;
   onSetSessionToken: (token: string | null) => void;
   onDataSaved: (updated: PortfolioDatabase) => void;
+  onUseAccountInContact: () => void;
   onClose: () => void;
-}
-
-interface OAuthUserSummary {
-  provider: 'github' | 'google';
-  name: string;
-  handle: string;
-  email: string;
-  avatarUrl?: string;
-}
-
-interface AuthStatusResponse {
-  loading: boolean;
-  authenticated: boolean;
-  user: OAuthUserSummary | null;
-  providers: { github: boolean; google: boolean };
 }
 
 type AdminTab =
@@ -132,21 +125,19 @@ export default function AdminPanel({
   data,
   storageEngine,
   sessionToken,
+  authStatus,
+  onSetAuthStatus,
+  onRefreshAuthStatus,
   onSetSessionToken,
   onDataSaved,
+  onUseAccountInContact,
   onClose,
 }: AdminPanelProps) {
   const [activeTab, setActiveTab] = useState<AdminTab>('projects');
   const [draft, setDraft] = useState<PortfolioDatabase>(data);
   const [dirty, setDirty] = useState(false);
 
-  // OAuth states
-  const [authStatus, setAuthStatus] = useState<AuthStatusResponse>({
-    loading: true,
-    authenticated: false,
-    user: null,
-    providers: { github: false, google: false },
-  });
+  // OAuth UI state
   const [connectingProvider, setConnectingProvider] = useState<'github' | 'google' | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
   const popupRef = useRef<Window | null>(null);
@@ -175,35 +166,8 @@ export default function AdminPanel({
     }
   }, []);
 
-  const refreshAuthStatus = useCallback(
-    async (overrideToken?: string | null) => {
-      const tokenToUse = overrideToken !== undefined ? overrideToken : sessionToken;
-      try {
-        const res = await fetch('/api/auth/status', {
-          credentials: 'include',
-          headers: tokenToUse ? { Authorization: `Bearer ${tokenToUse}` } : undefined,
-        });
-        const json = await res.json();
-        setAuthStatus({
-          loading: false,
-          authenticated: Boolean(json.authenticated),
-          user: json.user || null,
-          providers: {
-            github: Boolean(json.providers?.github),
-            google: Boolean(json.providers?.google),
-          },
-        });
-      } catch {
-        setAuthStatus({
-          loading: false,
-          authenticated: false,
-          user: null,
-          providers: { github: false, google: false },
-        });
-      }
-    },
-    [sessionToken]
-  );
+  const refreshAuthStatus = onRefreshAuthStatus;
+  const setAuthStatus = onSetAuthStatus;
 
   useEffect(() => {
     if (!isOpen) return;
@@ -229,7 +193,6 @@ export default function AdminPanel({
 
   useEffect(() => {
     if (!isOpen) return;
-    setAuthStatus((prev) => ({ ...prev, loading: true }));
     void refreshAuthStatus();
   }, [isOpen, refreshAuthStatus]);
 
@@ -268,6 +231,7 @@ export default function AdminPanel({
           });
           const completeJson = (await completeRes.json()) as {
             authenticated?: boolean;
+            isOwner?: boolean;
             user?: OAuthUserSummary;
             appToken?: string;
             error?: string;
@@ -283,6 +247,7 @@ export default function AdminPanel({
             ...prev,
             loading: false,
             authenticated: true,
+            isOwner: Boolean(completeJson.isOwner),
             user: completeJson.user || null,
           }));
         } catch {
@@ -303,7 +268,7 @@ export default function AdminPanel({
       window.removeEventListener('message', handleMessage);
       stopPolling();
     };
-  }, [isOpen, onSetSessionToken, refreshAuthStatus, stopPolling]);
+  }, [isOpen, onSetSessionToken, refreshAuthStatus, setAuthStatus, stopPolling]);
 
   const fetchInquiries = useCallback(async () => {
     setInquiriesLoading(true);
@@ -314,7 +279,11 @@ export default function AdminPanel({
       });
       if (res.status === 401) {
         onSetSessionToken(null);
-        setAuthStatus((prev) => ({ ...prev, authenticated: false, user: null }));
+        setAuthStatus((prev) => ({ ...prev, authenticated: false, isOwner: false, user: null }));
+        return;
+      }
+      if (res.status === 403) {
+        setInquiries([]);
         return;
       }
       if (res.ok) {
@@ -324,13 +293,13 @@ export default function AdminPanel({
     } finally {
       setInquiriesLoading(false);
     }
-  }, [onSetSessionToken, sessionToken]);
+  }, [onSetSessionToken, sessionToken, setAuthStatus]);
 
   useEffect(() => {
-    if (isOpen && authStatus.authenticated) {
+    if (isOpen && authStatus.authenticated && authStatus.isOwner) {
       void fetchInquiries();
     }
-  }, [isOpen, authStatus.authenticated, fetchInquiries]);
+  }, [isOpen, authStatus.authenticated, authStatus.isOwner, fetchInquiries]);
 
   if (!isOpen) return null;
 
@@ -397,7 +366,7 @@ export default function AdminPanel({
       });
     } finally {
       onSetSessionToken(null);
-      setAuthStatus((prev) => ({ ...prev, authenticated: false, user: null }));
+      setAuthStatus((prev) => ({ ...prev, authenticated: false, isOwner: false, user: null }));
     }
   };
 
@@ -419,7 +388,7 @@ export default function AdminPanel({
 
       if (res.status === 401) {
         onSetSessionToken(null);
-        setAuthStatus((prev) => ({ ...prev, authenticated: false, user: null }));
+        setAuthStatus((prev) => ({ ...prev, authenticated: false, isOwner: false, user: null }));
         setSaveError('Session expired. Please sign in again.');
         return;
       }
@@ -453,7 +422,7 @@ export default function AdminPanel({
       });
       if (res.status === 401) {
         onSetSessionToken(null);
-        setAuthStatus((prev) => ({ ...prev, authenticated: false, user: null }));
+        setAuthStatus((prev) => ({ ...prev, authenticated: false, isOwner: false, user: null }));
         return;
       }
       const json = await res.json();
@@ -623,21 +592,46 @@ export default function AdminPanel({
     });
   };
 
+  const isOwnerSession = authStatus.authenticated && authStatus.isOwner;
+  const isVisitorSession = authStatus.authenticated && !authStatus.isOwner;
+  const accountLabel = getDisplayAccountLabel(authStatus.user);
+  const safeAvatarUrl =
+    authStatus.user?.avatarUrl && /^https:\/\//i.test(authStatus.user.avatarUrl)
+      ? authStatus.user.avatarUrl
+      : null;
+
+  const githubProfileUrl =
+    data.profile.profileUrl && /^https?:\/\//i.test(data.profile.profileUrl)
+      ? data.profile.profileUrl
+      : '';
+  const rawStarRepoUrl = data.profile.portfolioRepoUrl?.trim() || '';
+  const starRepoUrl = /^https?:\/\//i.test(rawStarRepoUrl)
+    ? rawStarRepoUrl
+    : githubProfileUrl.toLowerCase().includes('saad1430')
+    ? 'https://github.com/saad1430/portfolio'
+    : githubProfileUrl
+    ? `${githubProfileUrl.replace(/\/+$/, '')}?tab=repositories`
+    : 'https://github.com/saad1430/portfolio';
+
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={authStatus.authenticated ? 'Portfolio Editor' : 'Login'}
+      aria-label={isOwnerSession ? 'Portfolio Editor' : isVisitorSession ? accountLabel : 'Login'}
       className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/75 backdrop-blur-sm p-2 sm:p-6"
     >
-      <div className="flex h-full max-h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-zinc-200 dark:border-[#323743] amoled:border-zinc-800 bg-zinc-50 dark:bg-[#1a1c20] amoled:bg-black text-zinc-950 dark:text-zinc-100 shadow-2xl">
+      <div
+        className={`flex w-full flex-col overflow-hidden rounded-2xl border border-zinc-200 dark:border-[#323743] amoled:border-zinc-800 bg-zinc-50 dark:bg-[#1a1c20] amoled:bg-black text-zinc-950 dark:text-zinc-100 shadow-2xl ${
+          isOwnerSession ? 'h-full max-h-[92vh] max-w-6xl' : 'max-h-[92vh] max-w-md'
+        }`}
+      >
         {/* Top Bar */}
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-200 dark:border-[#323743] amoled:border-zinc-800 bg-white dark:bg-[#22252c] amoled:bg-black px-5 py-4">
           <div className="min-w-0">
-            <h2 className="font-display text-lg sm:text-xl font-bold tracking-tight">
-              {authStatus.authenticated ? 'Portfolio Editor' : 'Login'}
+            <h2 className="font-display text-lg sm:text-xl font-bold tracking-tight truncate">
+              {isOwnerSession ? 'Portfolio Editor' : isVisitorSession ? accountLabel : 'Login'}
             </h2>
-            {authStatus.authenticated && authStatus.user && (
+            {isOwnerSession && authStatus.user && (
               <p className="text-xs text-zinc-500 dark:text-zinc-400">
                 {`Signed in via ${
                   authStatus.user.provider === 'github' ? 'GitHub' : 'Google'
@@ -647,10 +641,15 @@ export default function AdminPanel({
                 {dirty ? ' · Unsaved changes' : ''}
               </p>
             )}
+            {isVisitorSession && authStatus.user && (
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                {`Signed in via ${authStatus.user.provider === 'github' ? 'GitHub' : 'Google'}`}
+              </p>
+            )}
           </div>
 
           <div className="flex items-center gap-2.5 shrink-0">
-            {authStatus.authenticated && (
+            {isOwnerSession && (
               <>
                 {saveMessage && (
                   <span className="hidden sm:inline-flex items-center gap-1 text-xs font-medium text-emerald-700 dark:text-emerald-400">
@@ -668,22 +667,24 @@ export default function AdminPanel({
                   <Save className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>{saving ? 'Saving...' : 'Save Changes'}</span>
                 </button>
-
-                <button
-                  type="button"
-                  onClick={() => void handleLogout()}
-                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-zinc-200 dark:border-[#363b47] amoled:border-zinc-800 bg-white dark:bg-[#2a2e37] amoled:bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-[#333843] amoled:hover:bg-zinc-800 transition-colors cursor-pointer"
-                >
-                  <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span className="hidden sm:inline">Sign Out</span>
-                </button>
               </>
+            )}
+
+            {authStatus.authenticated && (
+              <button
+                type="button"
+                onClick={() => void handleLogout()}
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-zinc-200 dark:border-[#363b47] amoled:border-zinc-800 bg-white dark:bg-[#2a2e37] amoled:bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-[#333843] amoled:hover:bg-zinc-800 transition-colors cursor-pointer"
+              >
+                <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">Sign Out</span>
+              </button>
             )}
 
             <button
               type="button"
               onClick={onClose}
-              aria-label="Close login modal"
+              aria-label="Close modal"
               className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 dark:border-[#363b47] amoled:border-zinc-800 bg-white dark:bg-[#2a2e37] amoled:bg-zinc-900 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-[#333843] amoled:hover:bg-zinc-800 transition-colors cursor-pointer"
             >
               <X className="h-4 w-4" aria-hidden="true" />
@@ -693,88 +694,154 @@ export default function AdminPanel({
 
         {/* Body */}
         {!authStatus.authenticated ? (
-          <div className="flex flex-1 items-center justify-center p-6 overflow-y-auto">
-            <div className="w-full max-w-md rounded-2xl border border-zinc-200 dark:border-[#323743] amoled:border-zinc-800 bg-white dark:bg-[#22252c] amoled:bg-black p-6 sm:p-8 space-y-6">
-              <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400">
-                  <LogIn className="h-5 w-5" aria-hidden="true" />
-                </div>
-                <div>
-                  <h3 className="font-display text-lg font-bold">Login</h3>
-                </div>
+          <div className="p-6 sm:p-7 overflow-y-auto space-y-6">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400">
+                <LogIn className="h-5 w-5" aria-hidden="true" />
               </div>
+              <div>
+                <h3 className="font-display text-lg font-bold">Login</h3>
+              </div>
+            </div>
 
-              {authStatus.loading ? (
-                <p className="text-sm text-zinc-500 dark:text-zinc-400">Checking session status...</p>
-              ) : (
-                <div className="space-y-3">
-                  <button
-                    type="button"
-                    onClick={() => void handleOAuthLogin('github')}
-                    disabled={connectingProvider !== null}
-                    className="flex w-full min-h-[46px] items-center justify-center gap-3 rounded-lg border border-zinc-300 dark:border-zinc-800 bg-zinc-950 hover:bg-zinc-800 dark:bg-zinc-100 dark:hover:bg-zinc-200 text-sm font-medium text-white dark:text-zinc-950 transition-colors cursor-pointer disabled:opacity-60"
+            {authStatus.loading ? (
+              <p className="text-sm text-zinc-500 dark:text-zinc-400">Checking session status...</p>
+            ) : (
+              <div className="space-y-3">
+                <button
+                  type="button"
+                  onClick={() => void handleOAuthLogin('github')}
+                  disabled={connectingProvider !== null}
+                  className="flex w-full min-h-[46px] items-center justify-center gap-3 rounded-lg border border-zinc-300 dark:border-zinc-800 bg-zinc-950 hover:bg-zinc-800 dark:bg-zinc-100 dark:hover:bg-zinc-200 text-sm font-medium text-white dark:text-zinc-950 transition-colors cursor-pointer disabled:opacity-60"
+                >
+                  <Github className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>
+                    {connectingProvider === 'github'
+                      ? 'Connecting GitHub...'
+                      : 'Login with GitHub'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => void handleOAuthLogin('google')}
+                  disabled={connectingProvider !== null}
+                  className="flex w-full min-h-[46px] items-center justify-center gap-3 rounded-lg border border-zinc-300 dark:border-zinc-800 bg-white hover:bg-zinc-100 dark:bg-zinc-900 dark:hover:bg-zinc-800 text-sm font-medium text-zinc-900 dark:text-zinc-100 transition-colors cursor-pointer disabled:opacity-60"
+                >
+                  <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                    <path
+                      fill="#4285F4"
+                      d="M23.745 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-8.97Z"
+                    />
+                    <path
+                      fill="#34A853"
+                      d="M12 24c3.3 0 6.08-1.09 8.105-2.96l-3.88-3.05c-1.09.73-2.48 1.16-4.225 1.16-3.25 0-6.01-2.19-6.995-5.14H1.05v3.14C3.065 21.15 7.21 24 12 24Z"
+                    />
+                    <path
+                      fill="#FBBC05"
+                      d="M5.005 14.01A7.19 7.19 0 0 1 4.62 12c0-.7.13-1.37.385-2.01V6.85H1.05A11.98 11.98 0 0 0 0 12c0 1.93.46 3.75 1.05 5.15l3.955-3.14Z"
+                    />
+                    <path
+                      fill="#EA4335"
+                      d="M12 4.75c1.8 0 3.41.62 4.68 1.84l3.51-3.51C18.075 1.19 15.295 0 12 0 7.21 0 3.065 2.85 1.05 6.85l3.955 3.14C5.99 6.94 8.75 4.75 12 4.75Z"
+                    />
+                  </svg>
+                  <span>
+                    {connectingProvider === 'google'
+                      ? 'Connecting Google...'
+                      : 'Login with Google'}
+                  </span>
+                </button>
+
+                {authError && (
+                  <div
+                    role="alert"
+                    className="rounded-lg border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/30 p-3 text-xs text-red-700 dark:text-red-300"
                   >
-                    <Github className="h-4 w-4 shrink-0" aria-hidden="true" />
-                    <span>
-                      {connectingProvider === 'github'
-                        ? 'Connecting GitHub...'
-                        : 'Login with GitHub'}
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => void handleOAuthLogin('google')}
-                    disabled={connectingProvider !== null}
-                    className="flex w-full min-h-[46px] items-center justify-center gap-3 rounded-lg border border-zinc-300 dark:border-zinc-800 bg-white hover:bg-zinc-100 dark:bg-zinc-900 dark:hover:bg-zinc-800 text-sm font-medium text-zinc-900 dark:text-zinc-100 transition-colors cursor-pointer disabled:opacity-60"
-                  >
-                    <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                      <path
-                        fill="#4285F4"
-                        d="M23.745 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-8.97Z"
-                      />
-                      <path
-                        fill="#34A853"
-                        d="M12 24c3.3 0 6.08-1.09 8.105-2.96l-3.88-3.05c-1.09.73-2.48 1.16-4.225 1.16-3.25 0-6.01-2.19-6.995-5.14H1.05v3.14C3.065 21.15 7.21 24 12 24Z"
-                      />
-                      <path
-                        fill="#FBBC05"
-                        d="M5.005 14.01A7.19 7.19 0 0 1 4.62 12c0-.7.13-1.37.385-2.01V6.85H1.05A11.98 11.98 0 0 0 0 12c0 1.93.46 3.75 1.05 5.15l3.955-3.14Z"
-                      />
-                      <path
-                        fill="#EA4335"
-                        d="M12 4.75c1.8 0 3.41.62 4.68 1.84l3.51-3.51C18.075 1.19 15.295 0 12 0 7.21 0 3.065 2.85 1.05 6.85l3.955 3.14C5.99 6.94 8.75 4.75 12 4.75Z"
-                      />
-                    </svg>
-                    <span>
-                      {connectingProvider === 'google'
-                        ? 'Connecting Google...'
-                        : 'Login with Google'}
-                    </span>
-                  </button>
-
-                  {authError && (
-                    <div
-                      role="alert"
-                      className="rounded-lg border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/30 p-3 text-xs text-red-700 dark:text-red-300"
-                    >
-                      <div className="flex items-start gap-1.5">
-                        <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
-                        <span>{authError}</span>
-                      </div>
+                    <div className="flex items-start gap-1.5">
+                      <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+                      <span>{authError}</span>
                     </div>
-                  )}
+                  </div>
+                )}
 
-                  {(!authStatus.providers.github || !authStatus.providers.google) && !authError && (
-                    <p className="text-[11px] leading-relaxed text-zinc-500 dark:text-zinc-400 pt-1">
-                      OAuth Callback URL:{' '}
-                      <code className="font-mono text-zinc-700 dark:text-zinc-300 break-all">
-                        {`${window.location.origin}/auth/callback`}
-                      </code>
-                    </p>
-                  )}
+                {(!authStatus.providers.github || !authStatus.providers.google) && !authError && (
+                  <p className="text-[11px] leading-relaxed text-zinc-500 dark:text-zinc-400 pt-1">
+                    OAuth Callback URL:{' '}
+                    <code className="font-mono text-zinc-700 dark:text-zinc-300 break-all">
+                      {`${window.location.origin}/auth/callback`}
+                    </code>
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+        ) : isVisitorSession && authStatus.user ? (
+          <div className="p-6 sm:p-7 overflow-y-auto space-y-6">
+            <div className="flex items-center gap-3.5">
+              {safeAvatarUrl ? (
+                <img
+                  src={safeAvatarUrl}
+                  alt={authStatus.user.name || accountLabel}
+                  referrerPolicy="no-referrer"
+                  className="h-12 w-12 rounded-full border border-zinc-200 dark:border-[#363b47] object-cover shrink-0"
+                />
+              ) : (
+                <div className="flex h-12 w-12 items-center justify-center rounded-full bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 font-display text-lg font-bold shrink-0">
+                  {(authStatus.user.name || accountLabel).charAt(0).toUpperCase()}
                 </div>
               )}
+              <div className="min-w-0">
+                <p className="font-display text-base font-bold text-zinc-950 dark:text-zinc-50 truncate">
+                  {authStatus.user.name || accountLabel}
+                </p>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate">
+                  {authStatus.user.email || `@${authStatus.user.handle}`}
+                </p>
+              </div>
+            </div>
+
+            <p className="text-sm leading-relaxed text-zinc-600 dark:text-zinc-300">
+              Welcome! Portfolio editing is reserved for {data.profile.name}. You can jump straight to their GitHub, star the repository, or autofill the contact form with your account details.
+            </p>
+
+            <div className="space-y-2.5">
+              <button
+                type="button"
+                onClick={onUseAccountInContact}
+                className="flex w-full min-h-[46px] items-center justify-center gap-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 px-4 py-2.5 text-sm font-medium text-white transition-colors cursor-pointer"
+              >
+                <UserCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>Use Info in Contact Form</span>
+              </button>
+
+              {githubProfileUrl && (
+                <a
+                  href={githubProfileUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex w-full min-h-[46px] items-center justify-between gap-2.5 rounded-lg border border-zinc-200 dark:border-[#363b47] amoled:border-zinc-800 bg-white dark:bg-[#22252c] amoled:bg-zinc-950 hover:bg-zinc-100 dark:hover:bg-[#2c313b] px-4 py-2.5 text-sm font-medium text-zinc-900 dark:text-zinc-100 transition-colors"
+                >
+                  <span className="inline-flex items-center gap-2.5">
+                    <Github className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>Visit GitHub Profile</span>
+                  </span>
+                  <ArrowUpRight className="h-4 w-4 text-zinc-400 shrink-0" aria-hidden="true" />
+                </a>
+              )}
+
+              <a
+                href={starRepoUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex w-full min-h-[46px] items-center justify-between gap-2.5 rounded-lg border border-zinc-200 dark:border-[#363b47] amoled:border-zinc-800 bg-white dark:bg-[#22252c] amoled:bg-zinc-950 hover:bg-zinc-100 dark:hover:bg-[#2c313b] px-4 py-2.5 text-sm font-medium text-zinc-900 dark:text-zinc-100 transition-colors"
+              >
+                <span className="inline-flex items-center gap-2.5">
+                  <Star className="h-4 w-4 text-amber-500 shrink-0" aria-hidden="true" />
+                  <span>Star Repo on GitHub</span>
+                </span>
+                <ArrowUpRight className="h-4 w-4 text-zinc-400 shrink-0" aria-hidden="true" />
+              </a>
             </div>
           </div>
         ) : (
@@ -887,6 +954,18 @@ export default function AdminPanel({
                           updateDraft((p) => ({ ...p, profile: { ...p.profile, linkedinUrl: v } }))
                         }
                       />
+                      <div className="sm:col-span-2">
+                        <Field
+                          label="Portfolio Repository URL (optional, used by the Star Repo button)"
+                          value={draft.profile.portfolioRepoUrl || ''}
+                          onChange={(v) =>
+                            updateDraft((p) => ({
+                              ...p,
+                              profile: { ...p.profile, portfolioRepoUrl: v || undefined },
+                            }))
+                          }
+                        />
+                      </div>
                     </div>
 
                     <p className="rounded-lg border border-zinc-200 dark:border-[#363b47] amoled:border-zinc-800 bg-white dark:bg-[#22252c] amoled:bg-zinc-950 px-3.5 py-2.5 text-xs text-zinc-600 dark:text-zinc-300">
