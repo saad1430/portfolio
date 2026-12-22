@@ -25,6 +25,7 @@ import {
   readBuiltHtmlTemplate,
   resolveRequestOrigin,
 } from './metaHtml.ts';
+import { getAppVersionInfo } from './appMeta.ts';
 import { buildLlmTxt, buildRobotsTxt, buildSitemapXml } from './seoFiles.ts';
 import {
   SESSION_COOKIE_NAME,
@@ -381,7 +382,8 @@ export function createApiApp(): Express {
   app.use(express.json({ limit: '6mb' }));
 
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, engine: getStorageEngine() });
+    const meta = getAppVersionInfo();
+    res.json({ ok: true, engine: getStorageEngine(), version: meta.version, commit: meta.commit });
   });
 
   app.get('/api/portfolio', async (_req, res) => {
@@ -458,6 +460,7 @@ export function createApiApp(): Express {
       const user = await getAuthenticatedUser(req);
       const isOwner = user ? await isAuthorizedOwner(user) : false;
       const setup = getAuthSetupStatus();
+      const meta = getAppVersionInfo();
       res.json({
         authenticated: Boolean(user),
         isOwner,
@@ -467,6 +470,8 @@ export function createApiApp(): Express {
           google: setup.googleOAuth,
         },
         setup,
+        version: meta.version,
+        commit: meta.commit,
         callbackUrl: getRedirectUri('/auth/callback'),
         engine: getStorageEngine(),
       });

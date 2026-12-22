@@ -1,11 +1,56 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import { execSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
 
+function resolveBuildVersion(): string {
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, 'package.json'), 'utf8')) as {
+      version?: string;
+    };
+    return pkg.version?.trim() || '1.0.0';
+  } catch {
+    return '1.0.0';
+  }
+}
+
+function resolveBuildCommit(): string {
+  const candidates = [
+    process.env.VERCEL_GIT_COMMIT_SHA,
+    process.env.GITHUB_SHA,
+    process.env.COMMIT_SHA,
+    process.env.SOURCE_VERSION,
+    process.env.RENDER_GIT_COMMIT,
+    process.env.BUILD_COMMIT_SHA,
+  ];
+  for (const val of candidates) {
+    const trimmed = val?.trim();
+    if (trimmed && /^[a-fA-F0-9]{7,40}$/.test(trimmed)) {
+      return trimmed.slice(0, 7).toLowerCase();
+    }
+  }
+  try {
+    const sha = execSync('git rev-parse --short=7 HEAD', {
+      stdio: ['ignore', 'pipe', 'ignore'],
+      encoding: 'utf8',
+    }).trim();
+    if (/^[a-fA-F0-9]{7,40}$/.test(sha)) {
+      return sha.slice(0, 7).toLowerCase();
+    }
+  } catch {
+    // Ignore when git is unavailable
+  }
+  return '';
+}
+
 export default defineConfig(() => {
   return {
+    define: {
+      __APP_VERSION__: JSON.stringify(resolveBuildVersion()),
+      __APP_COMMIT__: JSON.stringify(resolveBuildCommit()),
+    },
     plugins: [
       react(),
       tailwindcss(),

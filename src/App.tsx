@@ -83,6 +83,8 @@ export default function App() {
       googleOAuth: false,
       hasAnyOAuth: false,
     },
+    appVersion: typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.0.0',
+    commitId: typeof __APP_COMMIT__ !== 'undefined' && __APP_COMMIT__ ? __APP_COMMIT__ : null,
   });
   const [contactPrefill, setContactPrefill] = useState<ContactPrefill | null>(null);
   const [loginOpen, setLoginOpen] = useState<boolean>(() => {
@@ -122,6 +124,18 @@ export default function App() {
             googleOAuth,
             hasAnyOAuth: Boolean(json.setup?.hasAnyOAuth ?? (githubOAuth || googleOAuth)),
           },
+          appVersion:
+            typeof json.version === 'string' && json.version.trim()
+              ? json.version.trim()
+              : typeof __APP_VERSION__ !== 'undefined'
+              ? __APP_VERSION__
+              : '1.0.0',
+          commitId:
+            typeof json.commit === 'string' && json.commit.trim()
+              ? json.commit.trim()
+              : typeof __APP_COMMIT__ !== 'undefined' && __APP_COMMIT__
+              ? __APP_COMMIT__
+              : null,
         });
         if (typeof json.engine === 'string') {
           setStorageEngine(json.engine);

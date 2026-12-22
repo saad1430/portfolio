@@ -22,6 +22,8 @@ export interface AuthState {
   user: OAuthUserSummary | null;
   providers: { github: boolean; google: boolean };
   setup: AuthSetupStatus;
+  appVersion?: string;
+  commitId?: string | null;
 }
 
 export interface ContactPrefill {

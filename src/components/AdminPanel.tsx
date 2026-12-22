@@ -7,11 +7,12 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  Database,
   Download,
   Eye,
   EyeOff,
   Github,
-  Image as ImageIcon,
+  Info,
   LogIn,
   LogOut,
   Plus,
@@ -20,6 +21,7 @@ import {
   Save,
   Star,
   Trash2,
+  Undo2,
   Upload,
   UserCheck,
   X,
@@ -36,12 +38,21 @@ import {
   type ProjectCategory,
   type ProjectItem,
   type ProjectVisibility,
-  type SectionVisibility,
   type SkillGroup,
   type SubmittedInquiry,
   type WideMaxWidthUnit,
 } from '../data/portfolioData';
 import { getDisplayAccountLabel, type AuthState, type OAuthUserSummary } from '../utils/auth';
+import {
+  Field,
+  ImageEditorField,
+  PROJECT_CATEGORIES,
+  PROJECT_VISIBILITIES,
+  TextAreaField,
+  VISIBILITY_CONTROLS,
+  VisibilityButton,
+  engineLabel,
+} from './admin/AdminFields';
 
 interface AdminPanelProps {
   isOpen: boolean;
@@ -59,69 +70,27 @@ interface AdminPanelProps {
 
 type AdminTab =
   | 'profile'
-  | 'projects'
+  | 'hero'
   | 'experience'
+  | 'projects'
   | 'education'
+  | 'certifications'
   | 'skills'
   | 'contact'
-  | 'backup';
+  | 'layout'
+  | 'seo'
+  | 'inbox'
+  | 'backup'
+  | 'about';
 
-const PROJECT_CATEGORIES: Exclude<ProjectCategory, 'All'>[] = [
-  'Enterprise & Web',
-  'Mobile & QA',
-  'Open Source',
-  'Automation',
-];
+type ConfirmPromptKind = 'discard' | 'close' | 'logout' | null;
 
-const PROJECT_VISIBILITIES: ProjectVisibility[] = [
-  'Enterprise · Private',
-  'Freelance · Private',
-  'Academic',
-  'Open Source · Public',
-];
-
-const PRESET_IMAGES = [
-  { label: 'No cover image (Typographic / icon fallback)', value: '' },
-  {
-    label: 'Developer Studio Desk (Hero Default)',
-    value: '/src/assets/images/hero_developer_studio_1797484251218.jpg',
-  },
-  {
-    label: 'Enterprise Dashboard Workspace',
-    value: '/src/assets/images/project_crud_angular_1797484252341.jpg',
-  },
-  {
-    label: 'Backend Server & Unified DB Nodes',
-    value: '/src/assets/images/project_mean_backend_1797484252122.jpg',
-  },
-  {
-    label: 'Minimalist Commerce Storefront',
-    value: '/src/assets/images/project_nxshop_commerce_1797484251931.jpg',
-  },
-  {
-    label: 'Digital Gallery Display',
-    value: '/src/assets/images/project_sami_arts_1797484251516.jpg',
-  },
-];
-
-const VISIBILITY_CONTROLS: { key: keyof SectionVisibility; label: string }[] = [
-  { key: 'heroMetrics', label: 'Hero Metrics Strip' },
-  { key: 'downloadCv', label: 'Download CV (PDF) Button' },
-  { key: 'projects', label: 'Projects Section' },
-  { key: 'resume', label: 'Resume Section' },
-  { key: 'experience', label: 'Work Experience' },
-  { key: 'education', label: 'Education List' },
-  { key: 'skills', label: 'Technical Skills Card' },
-  { key: 'certificates', label: 'Certificates Card' },
-  { key: 'contact', label: 'Contact Section' },
-  { key: 'contactForm', label: 'Contact Form' },
-];
-
-function engineLabel(engine: string): string {
-  if (engine === 'mongodb') return 'MongoDB';
-  if (engine === 'mysql') return 'MySQL';
-  return 'Local NoSQL Store';
-}
+const MAX_UNDO_STEPS = 60;
+const TYPING_COALESCE_MS = 700;
+const TEMPLATE_REPO_URL = 'https://github.com/saad1430/portfolio';
+const TEMPLATE_AUTHOR_GITHUB = 'https://github.com/saad1430';
+const VERCEL_DEPLOY_URL =
+  'https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fsaad1430%2Fportfolio';
 
 export default function AdminPanel({
   isOpen,
@@ -136,9 +105,13 @@ export default function AdminPanel({
   onUseAccountInContact,
   onClose,
 }: AdminPanelProps) {
-  const [activeTab, setActiveTab] = useState<AdminTab>('projects');
+  const [activeTab, setActiveTab] = useState<AdminTab>('profile');
   const [draft, setDraft] = useState<PortfolioDatabase>(data);
+  const [history, setHistory] = useState<PortfolioDatabase[]>([]);
   const [dirty, setDirty] = useState(false);
+
+  const savedSnapshotRef = useRef<string>(JSON.stringify(data));
+  const lastEditMetaRef = useRef<{ key: string | null; ts: number }>({ key: null, ts: 0 });
 
   // OAuth UI state
   const [connectingProvider, setConnectingProvider] = useState<'github' | 'google' | null>(null);
@@ -149,11 +122,14 @@ export default function AdminPanel({
   const pollTimerRef = useRef<number | null>(null);
   const pendingNonceRef = useRef<string | null>(null);
 
-  // Save / Status feedback
+  // Save / Status / Dialog feedback
   const [saving, setSaving] = useState(false);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [confirmClearInbox, setConfirmClearInbox] = useState(false);
+  const [showSqlExportDialog, setShowSqlExportDialog] = useState(false);
+  const [confirmPrompt, setConfirmPrompt] = useState<ConfirmPromptKind>(null);
 
   // Selected project for inline editing
   const [editingProjectId, setEditingProjectId] = useState<string | null>(
@@ -163,6 +139,9 @@ export default function AdminPanel({
   // Inquiries inbox
   const [inquiries, setInquiries] = useState<SubmittedInquiry[]>([]);
   const [inquiriesLoading, setInquiriesLoading] = useState(false);
+
+  const isOwnerSession = authStatus.authenticated && authStatus.isOwner;
+  const isVisitorSession = authStatus.authenticated && !authStatus.isOwner;
 
   const stopPolling = useCallback(() => {
     if (pollTimerRef.current !== null) {
@@ -174,18 +153,68 @@ export default function AdminPanel({
   const refreshAuthStatus = onRefreshAuthStatus;
   const setAuthStatus = onSetAuthStatus;
 
+  const resetEditorToSaved = useCallback((source: PortfolioDatabase) => {
+    const normalized = normalizePortfolioData(source);
+    savedSnapshotRef.current = JSON.stringify(normalized);
+    lastEditMetaRef.current = { key: null, ts: 0 };
+    setDraft(normalized);
+    setHistory([]);
+    setDirty(false);
+    setSaveError(null);
+    setConfirmPrompt(null);
+    setConfirmReset(false);
+  }, []);
+
+  const requestCloseModal = useCallback(() => {
+    if (isOwnerSession && dirty) {
+      setConfirmPrompt('close');
+      return;
+    }
+    setConfirmPrompt(null);
+    setShowSqlExportDialog(false);
+    setConfirmReset(false);
+    setConfirmClearInbox(false);
+    onClose();
+  }, [dirty, isOwnerSession, onClose]);
+
   useEffect(() => {
     if (!isOpen) return;
+    savedSnapshotRef.current = JSON.stringify(normalizePortfolioData(data));
+    lastEditMetaRef.current = { key: null, ts: 0 };
     setDraft(data);
+    setHistory([]);
     setDirty(false);
     setSaveMessage(null);
     setSaveError(null);
+    setConfirmPrompt(null);
+    setShowSqlExportDialog(false);
+    setConfirmReset(false);
+    setConfirmClearInbox(false);
   }, [isOpen, data]);
+
+  // Warn user before closing or refreshing the browser tab with unsaved changes
+  useEffect(() => {
+    if (!isOpen || !isOwnerSession || !dirty) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [isOpen, isOwnerSession, dirty]);
 
   useEffect(() => {
     if (!isOpen) return;
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        if (confirmPrompt) {
+          setConfirmPrompt(null);
+        } else if (showSqlExportDialog) {
+          setShowSqlExportDialog(false);
+        } else {
+          requestCloseModal();
+        }
+      }
     };
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
@@ -194,7 +223,7 @@ export default function AdminPanel({
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', handleKey);
     };
-  }, [isOpen, onClose]);
+  }, [isOpen, confirmPrompt, showSqlExportDialog, requestCloseModal]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -308,9 +337,42 @@ export default function AdminPanel({
 
   if (!isOpen) return null;
 
-  const updateDraft = (updater: (prev: PortfolioDatabase) => PortfolioDatabase) => {
-    setDraft((prev) => updater(prev));
-    setDirty(true);
+  const updateDraft = (
+    updater: (prev: PortfolioDatabase) => PortfolioDatabase,
+    historyKey?: string
+  ) => {
+    setDraft((prev) => {
+      const next = updater(prev);
+      const prevJson = JSON.stringify(prev);
+      const nextJson = JSON.stringify(next);
+      if (prevJson === nextJson) {
+        return prev;
+      }
+
+      const now = Date.now();
+      const shouldCoalesce =
+        Boolean(historyKey) &&
+        lastEditMetaRef.current.key === historyKey &&
+        now - lastEditMetaRef.current.ts < TYPING_COALESCE_MS;
+
+      if (!shouldCoalesce) {
+        setHistory((prevHistory) => [...prevHistory.slice(-(MAX_UNDO_STEPS - 1)), prev]);
+      }
+      lastEditMetaRef.current = { key: historyKey ?? null, ts: now };
+      setDirty(nextJson !== savedSnapshotRef.current);
+      setSaveMessage(null);
+      setSaveError(null);
+      return next;
+    });
+  };
+
+  const handleUndo = () => {
+    if (history.length === 0) return;
+    const previous = history[history.length - 1];
+    setHistory((prev) => prev.slice(0, -1));
+    lastEditMetaRef.current = { key: null, ts: 0 };
+    setDraft(previous);
+    setDirty(JSON.stringify(previous) !== savedSnapshotRef.current);
     setSaveMessage(null);
     setSaveError(null);
   };
@@ -362,7 +424,7 @@ export default function AdminPanel({
     }
   };
 
-  const handleLogout = async () => {
+  const executeLogout = async () => {
     try {
       await fetch('/api/auth/logout', {
         method: 'POST',
@@ -371,11 +433,21 @@ export default function AdminPanel({
       });
     } finally {
       onSetSessionToken(null);
+      setConfirmPrompt(null);
+      resetEditorToSaved(data);
       setAuthStatus((prev) => ({ ...prev, authenticated: false, isOwner: false, user: null }));
     }
   };
 
-  const persistPortfolio = async (payload: PortfolioDatabase) => {
+  const handleLogoutClick = () => {
+    if (isOwnerSession && dirty) {
+      setConfirmPrompt('logout');
+      return;
+    }
+    void executeLogout();
+  };
+
+  const persistPortfolio = async (payload: PortfolioDatabase): Promise<boolean> => {
     setSaving(true);
     setSaveError(null);
     setSaveMessage(null);
@@ -395,24 +467,52 @@ export default function AdminPanel({
         onSetSessionToken(null);
         setAuthStatus((prev) => ({ ...prev, authenticated: false, isOwner: false, user: null }));
         setSaveError('Session expired. Please sign in again.');
-        return;
+        return false;
       }
 
       const json = await res.json();
       if (!res.ok || !json.portfolio) {
         setSaveError(json.error || 'Failed to save changes.');
-        return;
+        return false;
       }
 
       const normalized = normalizePortfolioData(json.portfolio);
       onDataSaved(normalized);
+      savedSnapshotRef.current = JSON.stringify(normalized);
+      lastEditMetaRef.current = { key: null, ts: 0 };
       setDraft(normalized);
+      setHistory([]);
       setDirty(false);
-      setSaveMessage('Saved to database');
+      setSaveMessage('Saved');
+      return true;
     } catch {
       setSaveError('Network error while saving changes.');
+      return false;
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleConfirmDiscardAction = () => {
+    const kind = confirmPrompt;
+    resetEditorToSaved(data);
+    setSaveMessage('Changes discarded');
+    if (kind === 'close') {
+      onClose();
+    } else if (kind === 'logout') {
+      void executeLogout();
+    }
+  };
+
+  const handleSaveAndProceed = async () => {
+    const kind = confirmPrompt;
+    const ok = await persistPortfolio(draft);
+    if (!ok) return;
+    setConfirmPrompt(null);
+    if (kind === 'close') {
+      onClose();
+    } else if (kind === 'logout') {
+      await executeLogout();
     }
   };
 
@@ -434,10 +534,8 @@ export default function AdminPanel({
       if (res.ok && json.portfolio) {
         const normalized = normalizePortfolioData(json.portfolio);
         onDataSaved(normalized);
-        setDraft(normalized);
-        setDirty(false);
-        setConfirmReset(false);
-        setSaveMessage('Restored default CV data');
+        resetEditorToSaved(normalized);
+        setSaveMessage('Restored default template');
       }
     } finally {
       setSaving(false);
@@ -459,14 +557,19 @@ export default function AdminPanel({
   const escapeSqlString = (val: string) =>
     `'${val.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\n/g, '\\n').replace(/\r/g, '\\r')}'`;
 
-  const handleExportMysqlSql = () => {
+  const handleExportMysqlSql = (includeData: boolean) => {
     const sqlLines = [
-      '-- Developer Portfolio Database Seed (MySQL)',
+      '-- Developer Portfolio Database Schema (MySQL)',
+      includeData
+        ? '-- Export mode: Schema + Portfolio Data & Inquiries'
+        : '-- Export mode: Empty Database Schema Only',
+      '',
       'CREATE TABLE IF NOT EXISTS portfolio_documents (',
       '  doc_key VARCHAR(64) PRIMARY KEY,',
       '  payload LONGTEXT NOT NULL,',
       '  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP',
       ');',
+      '',
       'CREATE TABLE IF NOT EXISTS inquiries (',
       '  id VARCHAR(64) PRIMARY KEY,',
       '  name VARCHAR(120) NOT NULL,',
@@ -477,32 +580,53 @@ export default function AdminPanel({
       '  created_at BIGINT NOT NULL',
       ');',
       '',
-      `INSERT INTO portfolio_documents (doc_key, payload) VALUES ('main', ${escapeSqlString(
-        JSON.stringify(draft)
-      )}) ON DUPLICATE KEY UPDATE payload = VALUES(payload);`,
+      'CREATE TABLE IF NOT EXISTS uploaded_assets (',
+      '  id VARCHAR(64) PRIMARY KEY,',
+      '  filename VARCHAR(180) NOT NULL,',
+      '  mime VARCHAR(64) NOT NULL,',
+      '  data LONGBLOB NOT NULL,',
+      '  created_at BIGINT NOT NULL',
+      ');',
+      '',
+      'CREATE TABLE IF NOT EXISTS auth_sessions (',
+      '  token_hash CHAR(64) PRIMARY KEY,',
+      '  user_json TEXT NOT NULL,',
+      '  expires_at BIGINT NOT NULL,',
+      '  created_at BIGINT NOT NULL',
+      ');',
     ];
 
-    inquiries.forEach((inq, idx) => {
+    if (includeData) {
       sqlLines.push(
-        `INSERT IGNORE INTO inquiries (id, name, email, subject, message, submitted_at, created_at) VALUES (${escapeSqlString(
-          inq.id
-        )}, ${escapeSqlString(inq.name)}, ${escapeSqlString(inq.email)}, ${escapeSqlString(
-          inq.subject
-        )}, ${escapeSqlString(inq.message)}, ${escapeSqlString(inq.submittedAt)}, ${
-          Date.now() - idx
-        });`
+        '',
+        `INSERT INTO portfolio_documents (doc_key, payload) VALUES ('main', ${escapeSqlString(
+          JSON.stringify(draft)
+        )}) ON DUPLICATE KEY UPDATE payload = VALUES(payload);`
       );
-    });
+
+      inquiries.forEach((inq, idx) => {
+        sqlLines.push(
+          `INSERT IGNORE INTO inquiries (id, name, email, subject, message, submitted_at, created_at) VALUES (${escapeSqlString(
+            inq.id
+          )}, ${escapeSqlString(inq.name)}, ${escapeSqlString(inq.email)}, ${escapeSqlString(
+            inq.subject
+          )}, ${escapeSqlString(inq.message)}, ${escapeSqlString(inq.submittedAt)}, ${
+            Date.now() - idx
+          });`
+        );
+      });
+    }
 
     const blob = new Blob([sqlLines.join('\n')], { type: 'application/sql;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'portfolio-mysql.sql';
+    a.download = includeData ? 'portfolio-mysql-with-data.sql' : 'portfolio-mysql-schema.sql';
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
+    setShowSqlExportDialog(false);
   };
 
   const handleImportJson = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -544,17 +668,25 @@ export default function AdminPanel({
     });
     if (res.ok) {
       setInquiries([]);
+      setConfirmClearInbox(false);
     }
   };
 
   const editingProject =
     draft.projects.find((p) => p.id === editingProjectId) || draft.projects[0] || null;
 
-  const updateProjectField = (id: string, patch: Partial<ProjectItem>) => {
-    updateDraft((prev) => ({
-      ...prev,
-      projects: prev.projects.map((p) => (p.id === id ? { ...p, ...patch } : p)),
-    }));
+  const updateProjectField = (
+    id: string,
+    patch: Partial<ProjectItem>,
+    historyKey?: string
+  ) => {
+    updateDraft(
+      (prev) => ({
+        ...prev,
+        projects: prev.projects.map((p) => (p.id === id ? { ...p, ...patch } : p)),
+      }),
+      historyKey
+    );
   };
 
   const moveProject = (index: number, direction: -1 | 1) => {
@@ -565,6 +697,17 @@ export default function AdminPanel({
       const [moved] = next.splice(index, 1);
       next.splice(target, 0, moved);
       return { ...prev, projects: next };
+    });
+  };
+
+  const moveExperience = (index: number, direction: -1 | 1) => {
+    const target = index + direction;
+    if (target < 0 || target >= draft.experience.length) return;
+    updateDraft((prev) => {
+      const next = [...prev.experience];
+      const [moved] = next.splice(index, 1);
+      next.splice(target, 0, moved);
+      return { ...prev, experience: next };
     });
   };
 
@@ -597,8 +740,6 @@ export default function AdminPanel({
     });
   };
 
-  const isOwnerSession = authStatus.authenticated && authStatus.isOwner;
-  const isVisitorSession = authStatus.authenticated && !authStatus.isOwner;
   const showGitHubLogin = Boolean(authStatus.setup?.githubOAuth ?? authStatus.providers.github);
   const showGoogleLogin = Boolean(authStatus.setup?.googleOAuth ?? authStatus.providers.google);
   const hasOwnerConfigured = Boolean(authStatus.setup?.hasOwner);
@@ -632,6 +773,10 @@ export default function AdminPanel({
     }
   };
 
+  const versionLabel = authStatus.commitId
+    ? `v${authStatus.appVersion || '1.0.0'} · ${authStatus.commitId}`
+    : `v${authStatus.appVersion || '1.0.0'}`;
+
   const accountLabel = getDisplayAccountLabel(authStatus.user);
   const dialogTitle = isOwnerSession
     ? 'Portfolio Editor'
@@ -654,20 +799,41 @@ export default function AdminPanel({
   const starRepoUrl = /^https?:\/\//i.test(rawStarRepoUrl)
     ? rawStarRepoUrl
     : githubProfileUrl.toLowerCase().includes('saad1430')
-    ? 'https://github.com/saad1430/portfolio'
+    ? TEMPLATE_REPO_URL
     : githubProfileUrl
     ? `${githubProfileUrl.replace(/\/+$/, '')}?tab=repositories`
-    : 'https://github.com/saad1430/portfolio';
+    : TEMPLATE_REPO_URL;
+
+  const sidebarTabs: { id: AdminTab; label: string; count?: number }[] = [
+    { id: 'profile', label: 'Profile' },
+    { id: 'hero', label: 'Hero' },
+    { id: 'experience', label: 'Experience', count: draft.experience.length },
+    { id: 'projects', label: 'Projects', count: draft.projects.length },
+    { id: 'education', label: 'Education', count: draft.education.length },
+    { id: 'certifications', label: 'Certifications', count: draft.certificates.length },
+    { id: 'skills', label: 'Technical Skills', count: draft.skillGroups.length },
+    { id: 'contact', label: 'Contact Info', count: draft.contactChannels.length },
+    { id: 'layout', label: 'Website Layout' },
+    { id: 'seo', label: 'SEO / AIO' },
+    { id: 'inbox', label: 'Contact Inbox', count: inquiries.length },
+    { id: 'backup', label: 'Backup / Import' },
+    { id: 'about', label: 'About' },
+  ];
 
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-label={dialogTitle}
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) {
+          requestCloseModal();
+        }
+      }}
       className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/75 backdrop-blur-sm p-2 sm:p-6"
     >
       <div
-        className={`flex w-full flex-col overflow-hidden rounded-2xl border border-zinc-200 dark:border-[#323743] amoled:border-zinc-800 bg-zinc-50 dark:bg-[#1a1c20] amoled:bg-black text-zinc-950 dark:text-zinc-100 shadow-2xl ${
+        className={`relative flex w-full flex-col overflow-hidden rounded-2xl border border-zinc-200 dark:border-[#323743] amoled:border-zinc-800 bg-zinc-50 dark:bg-[#1a1c20] amoled:bg-black text-zinc-950 dark:text-zinc-100 shadow-2xl ${
           isOwnerSession
             ? 'h-full max-h-[92vh] max-w-6xl'
             : needsSetup
@@ -676,18 +842,19 @@ export default function AdminPanel({
         }`}
       >
         {/* Top Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-200 dark:border-[#323743] amoled:border-zinc-800 bg-white dark:bg-[#22252c] amoled:bg-black px-5 py-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 dark:border-[#323743] amoled:border-zinc-800 bg-white dark:bg-[#22252c] amoled:bg-black px-4 sm:px-5 py-3.5">
           <div className="min-w-0">
             <h2 className="font-display text-lg sm:text-xl font-bold tracking-tight truncate">
               {dialogTitle}
             </h2>
             {isOwnerSession && authStatus.user && (
-              <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                {`Signed in via ${
-                  authStatus.user.provider === 'github' ? 'GitHub' : 'Google'
-                } (${authStatus.user.email || authStatus.user.handle}) · ${engineLabel(
-                  storageEngine
-                )}`}
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate">
+                <span className="font-mono text-[11px] text-zinc-600 dark:text-zinc-300">
+                  {versionLabel}
+                </span>
+                {` · ${authStatus.user.provider === 'github' ? 'GitHub' : 'Google'} (${
+                  authStatus.user.email || authStatus.user.handle
+                }) · ${engineLabel(storageEngine)}`}
                 {dirty ? ' · Unsaved changes' : ''}
               </p>
             )}
@@ -698,11 +865,11 @@ export default function AdminPanel({
             )}
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             {isOwnerSession && (
               <>
-                {saveMessage && (
-                  <span className="hidden sm:inline-flex items-center gap-1 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                {saveMessage && !dirty && (
+                  <span className="hidden lg:inline-flex items-center gap-1 text-xs font-medium text-emerald-700 dark:text-emerald-400 mr-1">
                     <Check className="h-3.5 w-3.5" aria-hidden="true" />
                     {saveMessage}
                   </span>
@@ -710,12 +877,39 @@ export default function AdminPanel({
 
                 <button
                   type="button"
+                  onClick={handleUndo}
+                  disabled={history.length === 0 || saving}
+                  title={history.length > 0 ? `Undo last change (${history.length} available)` : 'Nothing to undo'}
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-zinc-200 dark:border-[#363b47] amoled:border-zinc-800 bg-white dark:bg-[#2a2e37] amoled:bg-zinc-900 px-2.5 sm:px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-[#333843] disabled:opacity-40 transition-colors cursor-pointer"
+                >
+                  <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span className="hidden sm:inline">Undo</span>
+                  {history.length > 0 && (
+                    <span className="font-mono text-[10px] text-zinc-500 dark:text-zinc-400">
+                      ({history.length})
+                    </span>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setConfirmPrompt('discard')}
+                  disabled={!dirty || saving}
+                  title="Discard all unsaved changes"
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-zinc-200 dark:border-[#363b47] amoled:border-zinc-800 bg-white dark:bg-[#2a2e37] amoled:bg-zinc-900 px-2.5 sm:px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:border-red-300 hover:text-red-600 dark:hover:border-red-800 dark:hover:text-red-400 disabled:opacity-40 transition-colors cursor-pointer"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span className="hidden sm:inline">Discard</span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => void persistPortfolio(draft)}
                   disabled={saving || !dirty}
-                  className="inline-flex min-h-[38px] items-center gap-2 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 px-4 py-1.5 text-xs font-medium text-white transition-colors cursor-pointer"
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 px-3 sm:px-4 py-1.5 text-xs font-medium text-white transition-colors cursor-pointer"
                 >
                   <Save className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{saving ? 'Saving...' : 'Save Changes'}</span>
+                  <span>{saving ? 'Saving...' : 'Save'}</span>
                 </button>
               </>
             )}
@@ -723,8 +917,8 @@ export default function AdminPanel({
             {authStatus.authenticated && (
               <button
                 type="button"
-                onClick={() => void handleLogout()}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-zinc-200 dark:border-[#363b47] amoled:border-zinc-800 bg-white dark:bg-[#2a2e37] amoled:bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-[#333843] amoled:hover:bg-zinc-800 transition-colors cursor-pointer"
+                onClick={handleLogoutClick}
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-zinc-200 dark:border-[#363b47] amoled:border-zinc-800 bg-white dark:bg-[#2a2e37] amoled:bg-zinc-900 px-2.5 sm:px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-[#333843] amoled:hover:bg-zinc-800 transition-colors cursor-pointer"
               >
                 <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
                 <span className="hidden sm:inline">Sign Out</span>
@@ -733,7 +927,7 @@ export default function AdminPanel({
 
             <button
               type="button"
-              onClick={onClose}
+              onClick={requestCloseModal}
               aria-label="Close modal"
               className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 dark:border-[#363b47] amoled:border-zinc-800 bg-white dark:bg-[#2a2e37] amoled:bg-zinc-900 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-[#333843] amoled:hover:bg-zinc-800 transition-colors cursor-pointer"
             >
@@ -830,7 +1024,7 @@ export default function AdminPanel({
 
                 <div className="rounded-xl border border-zinc-200 dark:border-[#323743] amoled:border-zinc-800 bg-white dark:bg-[#22252c] amoled:bg-zinc-950 p-4 space-y-3.5">
                   <h3 className="text-xs font-semibold uppercase tracking-wider text-blue-600 dark:text-blue-400">
-                    Step 2 of 2 · Add OAuth Client ID & Secret
+                    Step 2 of 2 · Add OAuth Client ID &amp; Secret
                   </h3>
                   <p className="text-xs leading-relaxed text-zinc-600 dark:text-zinc-300">
                     Configure at least one provider below using this callback URL:
@@ -887,21 +1081,6 @@ export default function AdminPanel({
                       </p>
                     </div>
                   </div>
-
-                  {authStatus.setup.ownerGithub && !authStatus.setup.ownerGoogle && (
-                    <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                      Tip: Since only <code className="font-mono">ADMIN_GITHUB_LOGIN</code> is set,
-                      configure GitHub OAuth (or add <code className="font-mono">ADMIN_GOOGLE_EMAIL</code>{' '}
-                      to sign in with Google as owner).
-                    </p>
-                  )}
-                  {!authStatus.setup.ownerGithub && authStatus.setup.ownerGoogle && (
-                    <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                      Tip: Since only <code className="font-mono">ADMIN_GOOGLE_EMAIL</code> is set,
-                      configure Google OAuth (or add <code className="font-mono">ADMIN_GITHUB_LOGIN</code>{' '}
-                      to sign in with GitHub as owner).
-                    </p>
-                  )}
                 </div>
 
                 <button
@@ -1019,7 +1198,9 @@ export default function AdminPanel({
             </div>
 
             <p className="text-sm leading-relaxed text-zinc-600 dark:text-zinc-300">
-              Welcome! Portfolio editing is reserved for {data.profile.name}. You can jump straight to their GitHub, star the repository, or autofill the contact form with your account details.
+              Welcome! Portfolio editing is reserved for {data.profile.name}. You can jump straight
+              to their GitHub, star the repository, or autofill the contact form with your account
+              details.
             </p>
 
             <div className="space-y-2.5">
@@ -1063,31 +1244,34 @@ export default function AdminPanel({
           </div>
         ) : (
           <div className="flex flex-1 flex-col md:flex-row overflow-hidden">
-            {/* Sidebar Navigation */}
+            {/* 13-Category Sidebar Navigation */}
             <aside className="border-b md:border-b-0 md:border-r border-zinc-200 dark:border-[#323743] amoled:border-zinc-800 bg-white dark:bg-[#22252c] amoled:bg-black md:w-56 shrink-0 overflow-x-auto md:overflow-y-auto p-3">
-              <nav className="flex md:flex-col gap-1">
-                {[
-                  { id: 'projects', label: `Projects (${draft.projects.length})` },
-                  { id: 'profile', label: 'Profile, Metrics & Layout' },
-                  { id: 'experience', label: `Experience (${draft.experience.length})` },
-                  { id: 'education', label: 'Education & Certs' },
-                  { id: 'skills', label: 'Technical Skills' },
-                  { id: 'contact', label: `Contact & Inbox (${inquiries.length})` },
-                  { id: 'backup', label: 'Backup & Database' },
-                ].map((tab) => {
+              <nav className="flex md:flex-col gap-1" aria-label="Editor categories">
+                {sidebarTabs.map((tab) => {
                   const active = activeTab === tab.id;
                   return (
                     <button
                       key={tab.id}
                       type="button"
-                      onClick={() => setActiveTab(tab.id as AdminTab)}
-                      className={`min-h-[40px] rounded-lg px-3 py-2 text-left text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      onClick={() => setActiveTab(tab.id)}
+                      className={`flex min-h-[38px] items-center justify-between gap-2 rounded-lg px-3 py-1.5 text-left text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                         active
                           ? 'bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300'
-                          : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-900'
+                          : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-[#2a2e37] amoled:hover:bg-zinc-900'
                       }`}
                     >
-                      {tab.label}
+                      <span>{tab.label}</span>
+                      {typeof tab.count === 'number' && (
+                        <span
+                          className={`font-mono text-[10px] ${
+                            active
+                              ? 'text-blue-600 dark:text-blue-400'
+                              : 'text-zinc-400 dark:text-zinc-500'
+                          }`}
+                        >
+                          {tab.count}
+                        </span>
+                      )}
                     </button>
                   );
                 })}
@@ -1106,94 +1290,142 @@ export default function AdminPanel({
                 </div>
               )}
 
-              {/* PROFILE, METRICS & LAYOUT TAB */}
+              {/* 1. PROFILE */}
               {activeTab === 'profile' && (
-                <div className="max-w-3xl space-y-8">
-                  <div className="space-y-5">
-                    <h3 className="font-display text-lg font-bold">Profile &amp; Hero Copy</h3>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <Field
-                        label="Full Name"
-                        value={draft.profile.name}
-                        onChange={(v) =>
-                          updateDraft((p) => ({
+                <div className="max-w-3xl space-y-5">
+                  <div>
+                    <h3 className="font-display text-lg font-bold">Profile</h3>
+                    <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                      Basic personal identity, contact links, and repository URL used across the site and generated CV.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <Field
+                      label="Full Name"
+                      value={draft.profile.name}
+                      onChange={(v) =>
+                        updateDraft(
+                          (p) => ({
                             ...p,
                             profile: { ...p.profile, name: v, shortName: v },
-                          }))
-                        }
-                      />
+                          }),
+                          'profile.name'
+                        )
+                      }
+                    />
+                    <Field
+                      label="Role Title"
+                      value={draft.profile.role}
+                      onChange={(v) =>
+                        updateDraft(
+                          (p) => ({ ...p, profile: { ...p.profile, role: v } }),
+                          'profile.role'
+                        )
+                      }
+                    />
+                    <Field
+                      label="Location"
+                      value={draft.profile.location}
+                      onChange={(v) =>
+                        updateDraft(
+                          (p) => ({ ...p, profile: { ...p.profile, location: v } }),
+                          'profile.location'
+                        )
+                      }
+                    />
+                    <Field
+                      label="Username / Handle"
+                      value={draft.profile.login}
+                      onChange={(v) =>
+                        updateDraft(
+                          (p) => ({ ...p, profile: { ...p.profile, login: v } }),
+                          'profile.login'
+                        )
+                      }
+                    />
+                    <Field
+                      label="Email"
+                      value={draft.profile.email}
+                      onChange={(v) =>
+                        updateDraft(
+                          (p) => ({ ...p, profile: { ...p.profile, email: v } }),
+                          'profile.email'
+                        )
+                      }
+                    />
+                    <Field
+                      label="Phone"
+                      value={draft.profile.phone}
+                      onChange={(v) =>
+                        updateDraft(
+                          (p) => ({ ...p, profile: { ...p.profile, phone: v } }),
+                          'profile.phone'
+                        )
+                      }
+                    />
+                    <Field
+                      label="GitHub Profile URL"
+                      value={draft.profile.profileUrl}
+                      onChange={(v) =>
+                        updateDraft(
+                          (p) => ({ ...p, profile: { ...p.profile, profileUrl: v } }),
+                          'profile.profileUrl'
+                        )
+                      }
+                    />
+                    <Field
+                      label="LinkedIn URL"
+                      value={draft.profile.linkedinUrl}
+                      onChange={(v) =>
+                        updateDraft(
+                          (p) => ({ ...p, profile: { ...p.profile, linkedinUrl: v } }),
+                          'profile.linkedinUrl'
+                        )
+                      }
+                    />
+                    <div className="sm:col-span-2">
                       <Field
-                        label="Role Title"
-                        value={draft.profile.role}
+                        label="Portfolio Repository URL (optional, used by the Star Repo button)"
+                        value={draft.profile.portfolioRepoUrl || ''}
                         onChange={(v) =>
-                          updateDraft((p) => ({ ...p, profile: { ...p.profile, role: v } }))
-                        }
-                      />
-                      <Field
-                        label="Location"
-                        value={draft.profile.location}
-                        onChange={(v) =>
-                          updateDraft((p) => ({ ...p, profile: { ...p.profile, location: v } }))
-                        }
-                      />
-                      <Field
-                        label="Username / Handle"
-                        value={draft.profile.login}
-                        onChange={(v) =>
-                          updateDraft((p) => ({ ...p, profile: { ...p.profile, login: v } }))
-                        }
-                      />
-                      <Field
-                        label="Email"
-                        value={draft.profile.email}
-                        onChange={(v) =>
-                          updateDraft((p) => ({ ...p, profile: { ...p.profile, email: v } }))
-                        }
-                      />
-                      <Field
-                        label="Phone"
-                        value={draft.profile.phone}
-                        onChange={(v) =>
-                          updateDraft((p) => ({ ...p, profile: { ...p.profile, phone: v } }))
-                        }
-                      />
-                      <Field
-                        label="GitHub Profile URL"
-                        value={draft.profile.profileUrl}
-                        onChange={(v) =>
-                          updateDraft((p) => ({ ...p, profile: { ...p.profile, profileUrl: v } }))
-                        }
-                      />
-                      <Field
-                        label="LinkedIn URL"
-                        value={draft.profile.linkedinUrl}
-                        onChange={(v) =>
-                          updateDraft((p) => ({ ...p, profile: { ...p.profile, linkedinUrl: v } }))
-                        }
-                      />
-                      <div className="sm:col-span-2">
-                        <Field
-                          label="Portfolio Repository URL (optional, used by the Star Repo button)"
-                          value={draft.profile.portfolioRepoUrl || ''}
-                          onChange={(v) =>
-                            updateDraft((p) => ({
+                          updateDraft(
+                            (p) => ({
                               ...p,
                               profile: { ...p.profile, portfolioRepoUrl: v || undefined },
-                            }))
-                          }
-                        />
-                      </div>
+                            }),
+                            'profile.portfolioRepoUrl'
+                          )
+                        }
+                      />
                     </div>
+                  </div>
 
-                    <p className="rounded-lg border border-zinc-200 dark:border-[#363b47] amoled:border-zinc-800 bg-white dark:bg-[#22252c] amoled:bg-zinc-950 px-3.5 py-2.5 text-xs text-zinc-600 dark:text-zinc-300">
-                      Download CV generates a live PDF directly from your visible profile, projects, experience, education, skills, and certificates.
+                  <p className="rounded-lg border border-zinc-200 dark:border-[#363b47] amoled:border-zinc-800 bg-white dark:bg-[#22252c] amoled:bg-zinc-950 px-3.5 py-2.5 text-xs text-zinc-600 dark:text-zinc-300">
+                    Download CV generates a live single-page A4 PDF directly from your visible profile, projects, experience, education, skills, and certifications.
+                  </p>
+                </div>
+              )}
+
+              {/* 2. HERO */}
+              {activeTab === 'hero' && (
+                <div className="max-w-3xl space-y-6">
+                  <div>
+                    <h3 className="font-display text-lg font-bold">Hero</h3>
+                    <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                      Manage your hero headline, bio introduction, cover image, and highlight strip.
                     </p>
+                  </div>
 
+                  <div className="space-y-4">
                     <Field
                       label="Hero Headline"
                       value={draft.profile.heroHeadline}
                       onChange={(v) =>
-                        updateDraft((p) => ({ ...p, profile: { ...p.profile, heroHeadline: v } }))
+                        updateDraft(
+                          (p) => ({ ...p, profile: { ...p.profile, heroHeadline: v } }),
+                          'hero.headline'
+                        )
                       }
                     />
 
@@ -1202,7 +1434,10 @@ export default function AdminPanel({
                       rows={3}
                       value={draft.profile.bio}
                       onChange={(v) =>
-                        updateDraft((p) => ({ ...p, profile: { ...p.profile, bio: v } }))
+                        updateDraft(
+                          (p) => ({ ...p, profile: { ...p.profile, bio: v } }),
+                          'hero.bio'
+                        )
                       }
                     />
 
@@ -1218,16 +1453,1163 @@ export default function AdminPanel({
                         }))
                       }
                       onChangeAlt={(v) =>
-                        updateDraft((p) => ({
-                          ...p,
-                          profile: { ...p.profile, heroImageAlt: v },
-                        }))
+                        updateDraft(
+                          (p) => ({
+                            ...p,
+                            profile: { ...p.profile, heroImageAlt: v },
+                          }),
+                          'hero.imageAlt'
+                        )
                       }
                     />
                   </div>
 
-                  {/* Site Container Width (Boxed / Wide) */}
+                  {/* Hero Highlights Strip */}
                   <div className="space-y-4 border-t border-zinc-200 dark:border-[#323743] amoled:border-zinc-800 pt-6">
+                    <div className="flex items-center justify-between gap-3">
+                      <div>
+                        <h4 className="font-display text-base font-bold">Hero Highlights Strip</h4>
+                        <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                          Edit, add, hide, or remove columns shown directly below the hero content.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const nextMetric: HeroMetricItem = {
+                            id: `metric-${Date.now()}`,
+                            label: 'New Column',
+                            value: 'Value',
+                            hidden: false,
+                          };
+                          updateDraft((p) => ({
+                            ...p,
+                            heroMetrics: [...p.heroMetrics, nextMetric],
+                          }));
+                        }}
+                        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-zinc-950 dark:bg-zinc-100 px-3 py-1.5 text-xs font-medium text-white dark:text-zinc-950 shrink-0 cursor-pointer"
+                      >
+                        <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Add Column</span>
+                      </button>
+                    </div>
+
+                    <div className="space-y-2.5">
+                      {draft.heroMetrics.map((m) => (
+                        <div
+                          key={m.id}
+                          className={`rounded-xl border border-zinc-200 dark:border-[#323743] amoled:border-zinc-800 bg-white dark:bg-[#22252c] amoled:bg-zinc-950 p-3.5 grid grid-cols-1 sm:grid-cols-5 gap-3 items-end ${
+                            m.hidden ? 'opacity-60' : ''
+                          }`}
+                        >
+                          <div className="sm:col-span-2">
+                            <Field
+                              label="Column Label"
+                              value={m.label}
+                              onChange={(v) =>
+                                updateDraft(
+                                  (p) => ({
+                                    ...p,
+                                    heroMetrics: p.heroMetrics.map((x) =>
+                                      x.id === m.id ? { ...x, label: v } : x
+                                    ),
+                                  }),
+                                  `metric.label.${m.id}`
+                                )
+                              }
+                            />
+                          </div>
+                          <div className="sm:col-span-2">
+                            <Field
+                              label="Column Value"
+                              value={m.value}
+                              onChange={(v) =>
+                                updateDraft(
+                                  (p) => ({
+                                    ...p,
+                                    heroMetrics: p.heroMetrics.map((x) =>
+                                      x.id === m.id ? { ...x, value: v } : x
+                                    ),
+                                  }),
+                                  `metric.value.${m.id}`
+                                )
+                              }
+                            />
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <VisibilityButton
+                              hidden={Boolean(m.hidden)}
+                              onToggle={() =>
+                                updateDraft((p) => ({
+                                  ...p,
+                                  heroMetrics: p.heroMetrics.map((x) =>
+                                    x.id === m.id ? { ...x, hidden: !x.hidden } : x
+                                  ),
+                                }))
+                              }
+                            />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateDraft((p) => ({
+                                  ...p,
+                                  heroMetrics: p.heroMetrics.filter((x) => x.id !== m.id),
+                                }))
+                              }
+                              aria-label="Delete metric column"
+                              className="min-h-[40px] px-2.5 rounded-lg border border-zinc-200 dark:border-[#363b47] amoled:border-zinc-800 text-zinc-500 hover:text-red-600 cursor-pointer"
+                            >
+                              <Trash2 className="h-4 w-4" aria-hidden="true" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* 3. EXPERIENCE */}
+              {activeTab === 'experience' && (
+                <div className="max-w-3xl space-y-5">
+                  <div className="flex items-center justify-between gap-3">
+                    <h3 className="font-display text-lg font-bold">Work Experience</h3>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextExp: ExperienceItem = {
+                          id: `exp-${Date.now()}`,
+                          role: 'Software Developer',
+                          organization: 'Company Name',
+                          location: 'Remote',
+                          period: '2025 — Present',
+                          summary: 'Role overview and main responsibilities.',
+                          deliverables: ['Delivered key application features'],
+                          hidden: false,
+                        };
+                        updateDraft((p) => ({ ...p, experience: [nextExp, ...p.experience] }));
+                      }}
+                      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-zinc-950 dark:bg-zinc-100 px-3 py-1.5 text-xs font-medium text-white dark:text-zinc-950 cursor-pointer"
+                    >
+                      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Add Role</span>
+                    </button>
+                  </div>
+
+                  {draft.experience.map((exp, index) => (
+                    <div
+                      key={exp.id}
+                      className={`rounded-xl border border-zinc-200 dark:border-[#323743] amoled:border-zinc-800 bg-white dark:bg-[#22252c] amoled:bg-zinc-950 p-5 space-y-4 ${
+                        exp.hidden ? 'opacity-60' : ''
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h4 className="font-display font-semibold">
+                          {exp.role} {exp.hidden ? '(Hidden)' : ''}
+                        </h4>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => moveExperience(index, -1)}
+                            disabled={index === 0}
+                            aria-label="Move experience up"
+                            className="p-2 rounded-lg border border-zinc-200 dark:border-[#363b47] text-zinc-500 hover:bg-zinc-100 dark:hover:bg-[#2c313b] disabled:opacity-30 cursor-pointer"
+                          >
+                            <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => moveExperience(index, 1)}
+                            disabled={index === draft.experience.length - 1}
+                            aria-label="Move experience down"
+                            className="p-2 rounded-lg border border-zinc-200 dark:border-[#363b47] text-zinc-500 hover:bg-zinc-100 dark:hover:bg-[#2c313b] disabled:opacity-30 cursor-pointer"
+                          >
+                            <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                          <VisibilityButton
+                            hidden={Boolean(exp.hidden)}
+                            onToggle={() =>
+                              updateDraft((p) => ({
+                                ...p,
+                                experience: p.experience.map((x) =>
+                                  x.id === exp.id ? { ...x, hidden: !x.hidden } : x
+                                ),
+                              }))
+                            }
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateDraft((p) => ({
+                                ...p,
+                                experience: p.experience.filter((item) => item.id !== exp.id),
+                              }))
+                            }
+                            className="px-2.5 text-xs text-red-600 dark:text-red-400 hover:underline cursor-pointer"
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <Field
+                          label="Role"
+                          value={exp.role}
+                          onChange={(v) =>
+                            updateDraft(
+                              (p) => ({
+                                ...p,
+                                experience: p.experience.map((x) =>
+                                  x.id === exp.id ? { ...x, role: v } : x
+                                ),
+                              }),
+                              `exp.role.${exp.id}`
+                            )
+                          }
+                        />
+                        <Field
+                          label="Organization"
+                          value={exp.organization}
+                          onChange={(v) =>
+                            updateDraft(
+                              (p) => ({
+                                ...p,
+                                experience: p.experience.map((x) =>
+                                  x.id === exp.id ? { ...x, organization: v } : x
+                                ),
+                              }),
+                              `exp.org.${exp.id}`
+                            )
+                          }
+                        />
+                        <Field
+                          label="Location"
+                          value={exp.location}
+                          onChange={(v) =>
+                            updateDraft(
+                              (p) => ({
+                                ...p,
+                                experience: p.experience.map((x) =>
+                                  x.id === exp.id ? { ...x, location: v } : x
+                                ),
+                              }),
+                              `exp.loc.${exp.id}`
+                            )
+                          }
+                        />
+                        <Field
+                          label="Period"
+                          value={exp.period}
+                          onChange={(v) =>
+                            updateDraft(
+                              (p) => ({
+                                ...p,
+                                experience: p.experience.map((x) =>
+                                  x.id === exp.id ? { ...x, period: v } : x
+                                ),
+                              }),
+                              `exp.period.${exp.id}`
+                            )
+                          }
+                        />
+                      </div>
+
+                      <TextAreaField
+                        label="Summary"
+                        rows={2}
+                        value={exp.summary}
+                        onChange={(v) =>
+                          updateDraft(
+                            (p) => ({
+                              ...p,
+                              experience: p.experience.map((x) =>
+                                x.id === exp.id ? { ...x, summary: v } : x
+                              ),
+                            }),
+                            `exp.summary.${exp.id}`
+                          )
+                        }
+                      />
+
+                      <TextAreaField
+                        label="Bullet Points (one per line)"
+                        rows={4}
+                        value={exp.deliverables.join('\n')}
+                        onChange={(v) =>
+                          updateDraft(
+                            (p) => ({
+                              ...p,
+                              experience: p.experience.map((x) =>
+                                x.id === exp.id
+                                  ? {
+                                      ...x,
+                                      deliverables: v
+                                        .split('\n')
+                                        .map((s) => s.trim())
+                                        .filter(Boolean),
+                                    }
+                                  : x
+                              ),
+                            }),
+                            `exp.deliverables.${exp.id}`
+                          )
+                        }
+                      />
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* 4. PROJECTS */}
+              {activeTab === 'projects' && (
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                  <div className="lg:col-span-5 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h3 className="font-display text-lg font-bold">Projects</h3>
+                      <button
+                        type="button"
+                        onClick={addProject}
+                        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-zinc-950 dark:bg-zinc-100 px-3 py-1.5 text-xs font-medium text-white dark:text-zinc-950 hover:bg-zinc-800 dark:hover:bg-zinc-200 transition-colors cursor-pointer"
+                      >
+                        <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Add Project</span>
+                      </button>
+                    </div>
+
+                    <div className="divide-y divide-zinc-200 dark:divide-[#323743] amoled:divide-zinc-800 rounded-xl border border-zinc-200 dark:border-[#323743] amoled:border-zinc-800 bg-white dark:bg-[#22252c] amoled:bg-zinc-950">
+                      {draft.projects.map((proj, index) => {
+                        const selected = editingProject?.id === proj.id;
+                        return (
+                          <div
+                            key={proj.id}
+                            className={`flex items-center justify-between gap-2 p-3 ${
+                              selected ? 'bg-blue-50/60 dark:bg-blue-950/25' : ''
+                            } ${proj.hidden ? 'opacity-60' : ''}`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => setEditingProjectId(proj.id)}
+                              className="min-w-0 flex-1 text-left cursor-pointer"
+                            >
+                              <p className="truncate text-sm font-medium text-zinc-950 dark:text-zinc-100">
+                                {proj.title} {proj.hidden ? '(Hidden)' : ''}
+                              </p>
+                              <p className="truncate text-xs text-zinc-500 dark:text-zinc-400">
+                                {proj.organization} · {proj.category}
+                              </p>
+                            </button>
+
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => updateProjectField(proj.id, { hidden: !proj.hidden })}
+                                title={proj.hidden ? 'Show on site' : 'Hide from site'}
+                                aria-label={proj.hidden ? `Show ${proj.title}` : `Hide ${proj.title}`}
+                                className="p-1.5 rounded text-zinc-500 hover:bg-zinc-100 dark:hover:bg-[#2c313b] cursor-pointer"
+                              >
+                                {proj.hidden ? (
+                                  <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+                                ) : (
+                                  <Eye className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" aria-hidden="true" />
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => moveProject(index, -1)}
+                                disabled={index === 0}
+                                aria-label="Move up"
+                                className="p-1.5 rounded text-zinc-500 hover:bg-zinc-100 dark:hover:bg-[#2c313b] disabled:opacity-30 cursor-pointer"
+                              >
+                                <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => moveProject(index, 1)}
+                                disabled={index === draft.projects.length - 1}
+                                aria-label="Move down"
+                                className="p-1.5 rounded text-zinc-500 hover:bg-zinc-100 dark:hover:bg-[#2c313b] disabled:opacity-30 cursor-pointer"
+                              >
+                                <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => deleteProject(proj.id)}
+                                aria-label={`Delete ${proj.title}`}
+                                className="p-1.5 rounded text-zinc-500 hover:text-red-600 dark:hover:text-red-400 hover:bg-zinc-100 dark:hover:bg-[#2c313b] cursor-pointer"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="lg:col-span-7">
+                    {editingProject ? (
+                      <div className="rounded-xl border border-zinc-200 dark:border-[#323743] amoled:border-zinc-800 bg-white dark:bg-[#22252c] amoled:bg-zinc-950 p-5 space-y-4">
+                        <div className="flex items-center justify-between gap-3">
+                          <h4 className="font-display text-base font-bold truncate">
+                            Editing: {editingProject.title}
+                          </h4>
+                          <VisibilityButton
+                            hidden={Boolean(editingProject.hidden)}
+                            onToggle={() =>
+                              updateProjectField(editingProject.id, {
+                                hidden: !editingProject.hidden,
+                              })
+                            }
+                          />
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                          <Field
+                            label="Project Title"
+                            value={editingProject.title}
+                            onChange={(v) =>
+                              updateProjectField(editingProject.id, { title: v }, `proj.title.${editingProject.id}`)
+                            }
+                          />
+                          <Field
+                            label="Organization / Context"
+                            value={editingProject.organization}
+                            onChange={(v) =>
+                              updateProjectField(
+                                editingProject.id,
+                                { organization: v },
+                                `proj.org.${editingProject.id}`
+                              )
+                            }
+                          />
+
+                          <div>
+                            <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1.5">
+                              Category
+                            </label>
+                            <select
+                              value={editingProject.category}
+                              onChange={(e) =>
+                                updateProjectField(editingProject.id, {
+                                  category: e.target.value as Exclude<ProjectCategory, 'All'>,
+                                })
+                              }
+                              className="w-full min-h-[40px] rounded-lg border border-zinc-300 dark:border-[#363b47] amoled:border-zinc-800 bg-zinc-50 dark:bg-[#2a2e37] amoled:bg-zinc-900 px-3 py-2 text-sm"
+                            >
+                              {PROJECT_CATEGORIES.map((cat) => (
+                                <option key={cat} value={cat}>
+                                  {cat}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <div>
+                            <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1.5">
+                              Visibility Label
+                            </label>
+                            <select
+                              value={editingProject.visibility}
+                              onChange={(e) =>
+                                updateProjectField(editingProject.id, {
+                                  visibility: e.target.value as ProjectVisibility,
+                                })
+                              }
+                              className="w-full min-h-[40px] rounded-lg border border-zinc-300 dark:border-[#363b47] amoled:border-zinc-800 bg-zinc-50 dark:bg-[#2a2e37] amoled:bg-zinc-900 px-3 py-2 text-sm"
+                            >
+                              {PROJECT_VISIBILITIES.map((vis) => (
+                                <option key={vis} value={vis}>
+                                  {vis}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <Field
+                            label="Year / Period"
+                            value={editingProject.year}
+                            onChange={(v) =>
+                              updateProjectField(editingProject.id, { year: v }, `proj.year.${editingProject.id}`)
+                            }
+                          />
+                          <Field
+                            label="Primary Language / Stack"
+                            value={editingProject.primaryLanguage}
+                            onChange={(v) =>
+                              updateProjectField(
+                                editingProject.id,
+                                { primaryLanguage: v },
+                                `proj.lang.${editingProject.id}`
+                              )
+                            }
+                          />
+                        </div>
+
+                        <TextAreaField
+                          label="Short Summary (Card)"
+                          rows={2}
+                          value={editingProject.summary}
+                          onChange={(v) =>
+                            updateProjectField(
+                              editingProject.id,
+                              { summary: v },
+                              `proj.summary.${editingProject.id}`
+                            )
+                          }
+                        />
+
+                        <TextAreaField
+                          label="Full Description (Modal)"
+                          rows={3}
+                          value={editingProject.description}
+                          onChange={(v) =>
+                            updateProjectField(
+                              editingProject.id,
+                              { description: v },
+                              `proj.desc.${editingProject.id}`
+                            )
+                          }
+                        />
+
+                        <Field
+                          label="Technologies (comma-separated)"
+                          value={editingProject.stack.join(', ')}
+                          onChange={(v) =>
+                            updateProjectField(
+                              editingProject.id,
+                              {
+                                stack: v
+                                  .split(',')
+                                  .map((s) => s.trim())
+                                  .filter(Boolean),
+                              },
+                              `proj.stack.${editingProject.id}`
+                            )
+                          }
+                        />
+
+                        <TextAreaField
+                          label="Key Highlights (one per line)"
+                          rows={3}
+                          value={editingProject.highlights.join('\n')}
+                          onChange={(v) =>
+                            updateProjectField(
+                              editingProject.id,
+                              {
+                                highlights: v
+                                  .split('\n')
+                                  .map((s) => s.trim())
+                                  .filter(Boolean),
+                              },
+                              `proj.highlights.${editingProject.id}`
+                            )
+                          }
+                        />
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                          <Field
+                            label="Public GitHub Repo Name (optional)"
+                            value={editingProject.repoName || ''}
+                            onChange={(v) =>
+                              updateProjectField(
+                                editingProject.id,
+                                { repoName: v || undefined },
+                                `proj.repoName.${editingProject.id}`
+                              )
+                            }
+                          />
+                          <Field
+                            label="Public GitHub Repo URL (optional)"
+                            value={editingProject.repoUrl || ''}
+                            onChange={(v) =>
+                              updateProjectField(
+                                editingProject.id,
+                                { repoUrl: v || undefined },
+                                `proj.repoUrl.${editingProject.id}`
+                              )
+                            }
+                          />
+                        </div>
+
+                        <ImageEditorField
+                          title="Project Cover Image"
+                          sessionToken={sessionToken}
+                          imageUrl={editingProject.imageUrl || ''}
+                          imageAlt={editingProject.imageAlt || ''}
+                          onChangeUrl={(v) =>
+                            updateProjectField(editingProject.id, {
+                              imageUrl: v || undefined,
+                            })
+                          }
+                          onChangeAlt={(v) =>
+                            updateProjectField(
+                              editingProject.id,
+                              { imageAlt: v || undefined },
+                              `proj.imgAlt.${editingProject.id}`
+                            )
+                          }
+                        />
+                      </div>
+                    ) : (
+                      <p className="text-sm text-zinc-500">Select or add a project to edit.</p>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* 5. EDUCATION */}
+              {activeTab === 'education' && (
+                <div className="max-w-3xl space-y-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <h3 className="font-display text-lg font-bold">Education</h3>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextEdu: EducationItem = {
+                          id: `edu-${Date.now()}`,
+                          degree: 'Degree / Diploma',
+                          institution: 'Institution Name',
+                          period: '2022 — 2026',
+                          hidden: false,
+                        };
+                        updateDraft((p) => ({ ...p, education: [nextEdu, ...p.education] }));
+                      }}
+                      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-zinc-950 dark:bg-zinc-100 px-3 py-1.5 text-xs font-medium text-white dark:text-zinc-950 cursor-pointer"
+                    >
+                      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Add Education</span>
+                    </button>
+                  </div>
+
+                  {draft.education.map((edu) => (
+                    <div
+                      key={edu.id}
+                      className={`rounded-xl border border-zinc-200 dark:border-[#323743] amoled:border-zinc-800 bg-white dark:bg-[#22252c] amoled:bg-zinc-950 p-5 space-y-3 ${
+                        edu.hidden ? 'opacity-60' : ''
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-medium text-zinc-500">
+                          {edu.hidden ? 'Hidden from public CV' : 'Visible'}
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <VisibilityButton
+                            hidden={Boolean(edu.hidden)}
+                            onToggle={() =>
+                              updateDraft((p) => ({
+                                ...p,
+                                education: p.education.map((x) =>
+                                  x.id === edu.id ? { ...x, hidden: !x.hidden } : x
+                                ),
+                              }))
+                            }
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateDraft((p) => ({
+                                ...p,
+                                education: p.education.filter((x) => x.id !== edu.id),
+                              }))
+                            }
+                            className="text-xs text-red-600 dark:text-red-400 hover:underline cursor-pointer"
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <Field
+                          label="Degree"
+                          value={edu.degree}
+                          onChange={(v) =>
+                            updateDraft(
+                              (p) => ({
+                                ...p,
+                                education: p.education.map((x) =>
+                                  x.id === edu.id ? { ...x, degree: v } : x
+                                ),
+                              }),
+                              `edu.degree.${edu.id}`
+                            )
+                          }
+                        />
+                        <Field
+                          label="Institution"
+                          value={edu.institution}
+                          onChange={(v) =>
+                            updateDraft(
+                              (p) => ({
+                                ...p,
+                                education: p.education.map((x) =>
+                                  x.id === edu.id ? { ...x, institution: v } : x
+                                ),
+                              }),
+                              `edu.inst.${edu.id}`
+                            )
+                          }
+                        />
+                        <Field
+                          label="Period"
+                          value={edu.period}
+                          onChange={(v) =>
+                            updateDraft(
+                              (p) => ({
+                                ...p,
+                                education: p.education.map((x) =>
+                                  x.id === edu.id ? { ...x, period: v } : x
+                                ),
+                              }),
+                              `edu.period.${edu.id}`
+                            )
+                          }
+                        />
+                        <Field
+                          label="Notes (optional)"
+                          value={edu.notes || ''}
+                          onChange={(v) =>
+                            updateDraft(
+                              (p) => ({
+                                ...p,
+                                education: p.education.map((x) =>
+                                  x.id === edu.id ? { ...x, notes: v || undefined } : x
+                                ),
+                              }),
+                              `edu.notes.${edu.id}`
+                            )
+                          }
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* 6. CERTIFICATIONS */}
+              {activeTab === 'certifications' && (
+                <div className="max-w-3xl space-y-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <h3 className="font-display text-lg font-bold">Certifications</h3>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextCert: CertificateItem = {
+                          id: `cert-${Date.now()}`,
+                          title: 'New Certificate',
+                          subtitle: 'Issuing organization or course',
+                          date: new Date().getFullYear().toString(),
+                          hidden: false,
+                        };
+                        updateDraft((p) => ({
+                          ...p,
+                          certificates: [nextCert, ...p.certificates],
+                        }));
+                      }}
+                      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-zinc-950 dark:bg-zinc-100 px-3 py-1.5 text-xs font-medium text-white dark:text-zinc-950 cursor-pointer"
+                    >
+                      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Add Certificate</span>
+                    </button>
+                  </div>
+
+                  {draft.certificates.map((cert) => (
+                    <div
+                      key={cert.id}
+                      className={`rounded-xl border border-zinc-200 dark:border-[#323743] amoled:border-zinc-800 bg-white dark:bg-[#22252c] amoled:bg-zinc-950 p-4 grid grid-cols-1 sm:grid-cols-5 gap-3 items-end ${
+                        cert.hidden ? 'opacity-60' : ''
+                      }`}
+                    >
+                      <Field
+                        label="Title"
+                        value={cert.title}
+                        onChange={(v) =>
+                          updateDraft(
+                            (p) => ({
+                              ...p,
+                              certificates: p.certificates.map((x) =>
+                                x.id === cert.id ? { ...x, title: v } : x
+                              ),
+                            }),
+                            `cert.title.${cert.id}`
+                          )
+                        }
+                      />
+                      <div className="sm:col-span-2">
+                        <Field
+                          label="Issuer / Subtitle"
+                          value={cert.subtitle}
+                          onChange={(v) =>
+                            updateDraft(
+                              (p) => ({
+                                ...p,
+                                certificates: p.certificates.map((x) =>
+                                  x.id === cert.id ? { ...x, subtitle: v } : x
+                                ),
+                              }),
+                              `cert.sub.${cert.id}`
+                            )
+                          }
+                        />
+                      </div>
+                      <Field
+                        label="Date"
+                        value={cert.date}
+                        onChange={(v) =>
+                          updateDraft(
+                            (p) => ({
+                              ...p,
+                              certificates: p.certificates.map((x) =>
+                                x.id === cert.id ? { ...x, date: v } : x
+                              ),
+                            }),
+                            `cert.date.${cert.id}`
+                          )
+                        }
+                      />
+                      <div className="flex items-center gap-2">
+                        <VisibilityButton
+                          hidden={Boolean(cert.hidden)}
+                          onToggle={() =>
+                            updateDraft((p) => ({
+                              ...p,
+                              certificates: p.certificates.map((x) =>
+                                x.id === cert.id ? { ...x, hidden: !x.hidden } : x
+                              ),
+                            }))
+                          }
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateDraft((p) => ({
+                              ...p,
+                              certificates: p.certificates.filter((x) => x.id !== cert.id),
+                            }))
+                          }
+                          aria-label="Remove certificate"
+                          className="min-h-[40px] px-2.5 rounded-lg border border-zinc-200 dark:border-[#363b47] amoled:border-zinc-800 text-zinc-500 hover:text-red-600 cursor-pointer"
+                        >
+                          <Trash2 className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* 7. TECHNICAL SKILLS */}
+              {activeTab === 'skills' && (
+                <div className="max-w-3xl space-y-5">
+                  <div className="flex items-center justify-between gap-3">
+                    <h3 className="font-display text-lg font-bold">Technical Skills</h3>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextGroup: SkillGroup = {
+                          id: `sg-${Date.now()}`,
+                          group: 'New Skill Group',
+                          items: [{ name: 'Tool or Language', context: 'Primary application' }],
+                          hidden: false,
+                        };
+                        updateDraft((p) => ({ ...p, skillGroups: [...p.skillGroups, nextGroup] }));
+                      }}
+                      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-zinc-950 dark:bg-zinc-100 px-3 py-1.5 text-xs font-medium text-white dark:text-zinc-950 cursor-pointer"
+                    >
+                      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Add Group</span>
+                    </button>
+                  </div>
+
+                  {draft.skillGroups.map((sg) => (
+                    <div
+                      key={sg.id}
+                      className={`rounded-xl border border-zinc-200 dark:border-[#323743] amoled:border-zinc-800 bg-white dark:bg-[#22252c] amoled:bg-zinc-950 p-5 space-y-4 ${
+                        sg.hidden ? 'opacity-60' : ''
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-end justify-between gap-3">
+                        <div className="flex-1 min-w-[200px]">
+                          <Field
+                            label="Group Heading"
+                            value={sg.group}
+                            onChange={(v) =>
+                              updateDraft(
+                                (p) => ({
+                                  ...p,
+                                  skillGroups: p.skillGroups.map((x) =>
+                                    x.id === sg.id ? { ...x, group: v } : x
+                                  ),
+                                }),
+                                `sg.group.${sg.id}`
+                              )
+                            }
+                          />
+                        </div>
+                        <VisibilityButton
+                          hidden={Boolean(sg.hidden)}
+                          onToggle={() =>
+                            updateDraft((p) => ({
+                              ...p,
+                              skillGroups: p.skillGroups.map((x) =>
+                                x.id === sg.id ? { ...x, hidden: !x.hidden } : x
+                              ),
+                            }))
+                          }
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateDraft((p) => ({
+                              ...p,
+                              skillGroups: p.skillGroups.filter((x) => x.id !== sg.id),
+                            }))
+                          }
+                          className="min-h-[40px] px-3 rounded-lg border border-zinc-200 dark:border-[#363b47] amoled:border-zinc-800 text-xs text-red-600 dark:text-red-400 cursor-pointer"
+                        >
+                          Remove Group
+                        </button>
+                      </div>
+
+                      <div className="space-y-2.5">
+                        {sg.items.map((item, idx) => (
+                          <div
+                            key={idx}
+                            className={`grid grid-cols-1 sm:grid-cols-6 gap-2.5 items-end ${
+                              item.hidden ? 'opacity-60' : ''
+                            }`}
+                          >
+                            <div className="sm:col-span-2">
+                              <Field
+                                label="Skill"
+                                value={item.name}
+                                onChange={(v) =>
+                                  updateDraft(
+                                    (p) => ({
+                                      ...p,
+                                      skillGroups: p.skillGroups.map((x) =>
+                                        x.id === sg.id
+                                          ? {
+                                              ...x,
+                                              items: x.items.map((it, i) =>
+                                                i === idx ? { ...it, name: v } : it
+                                              ),
+                                            }
+                                          : x
+                                      ),
+                                    }),
+                                    `sg.name.${sg.id}.${idx}`
+                                  )
+                                }
+                              />
+                            </div>
+                            <div className="sm:col-span-3">
+                              <Field
+                                label="Context"
+                                value={item.context}
+                                onChange={(v) =>
+                                  updateDraft(
+                                    (p) => ({
+                                      ...p,
+                                      skillGroups: p.skillGroups.map((x) =>
+                                        x.id === sg.id
+                                          ? {
+                                              ...x,
+                                              items: x.items.map((it, i) =>
+                                                i === idx ? { ...it, context: v } : it
+                                              ),
+                                            }
+                                          : x
+                                      ),
+                                    }),
+                                    `sg.ctx.${sg.id}.${idx}`
+                                  )
+                                }
+                              />
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              <VisibilityButton
+                                hidden={Boolean(item.hidden)}
+                                onToggle={() =>
+                                  updateDraft((p) => ({
+                                    ...p,
+                                    skillGroups: p.skillGroups.map((x) =>
+                                      x.id === sg.id
+                                        ? {
+                                            ...x,
+                                            items: x.items.map((it, i) =>
+                                              i === idx ? { ...it, hidden: !it.hidden } : it
+                                            ),
+                                          }
+                                        : x
+                                    ),
+                                  }))
+                                }
+                              />
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  updateDraft((p) => ({
+                                    ...p,
+                                    skillGroups: p.skillGroups.map((x) =>
+                                      x.id === sg.id
+                                        ? { ...x, items: x.items.filter((_, i) => i !== idx) }
+                                        : x
+                                    ),
+                                  }))
+                                }
+                                aria-label="Delete skill item"
+                                className="min-h-[40px] px-2.5 rounded-lg border border-zinc-200 dark:border-[#363b47] amoled:border-zinc-800 text-zinc-500 hover:text-red-600 cursor-pointer"
+                              >
+                                <Trash2 className="h-4 w-4" aria-hidden="true" />
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateDraft((p) => ({
+                              ...p,
+                              skillGroups: p.skillGroups.map((x) =>
+                                x.id === sg.id
+                                  ? { ...x, items: [...x.items, { name: '', context: '' }] }
+                                  : x
+                              ),
+                            }))
+                          }
+                          className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                        >
+                          + Add Skill Item
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* 8. CONTACT INFO */}
+              {activeTab === 'contact' && (
+                <div className="max-w-3xl space-y-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <h3 className="font-display text-lg font-bold">Contact Info</h3>
+                      <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                        Manage the contact channels listed beside your inquiry form.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextCh: ContactChannel = {
+                          id: `ch-${Date.now()}`,
+                          label: 'Website',
+                          handle: 'example.com',
+                          href: 'https://example.com',
+                          external: true,
+                          hidden: false,
+                        };
+                        updateDraft((p) => ({
+                          ...p,
+                          contactChannels: [...p.contactChannels, nextCh],
+                        }));
+                      }}
+                      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-zinc-950 dark:bg-zinc-100 px-3 py-1.5 text-xs font-medium text-white dark:text-zinc-950 shrink-0 cursor-pointer"
+                    >
+                      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Add Channel</span>
+                    </button>
+                  </div>
+
+                  {draft.contactChannels.map((ch) => (
+                    <div
+                      key={ch.id}
+                      className={`rounded-xl border border-zinc-200 dark:border-[#323743] amoled:border-zinc-800 bg-white dark:bg-[#22252c] amoled:bg-zinc-950 p-4 grid grid-cols-1 sm:grid-cols-5 gap-3 items-end ${
+                        ch.hidden ? 'opacity-60' : ''
+                      }`}
+                    >
+                      <Field
+                        label="Label"
+                        value={ch.label}
+                        onChange={(v) =>
+                          updateDraft(
+                            (p) => ({
+                              ...p,
+                              contactChannels: p.contactChannels.map((x) =>
+                                x.id === ch.id ? { ...x, label: v } : x
+                              ),
+                            }),
+                            `ch.label.${ch.id}`
+                          )
+                        }
+                      />
+                      <Field
+                        label="Display Handle"
+                        value={ch.handle}
+                        onChange={(v) =>
+                          updateDraft(
+                            (p) => ({
+                              ...p,
+                              contactChannels: p.contactChannels.map((x) =>
+                                x.id === ch.id ? { ...x, handle: v } : x
+                              ),
+                            }),
+                            `ch.handle.${ch.id}`
+                          )
+                        }
+                      />
+                      <div className="sm:col-span-2">
+                        <Field
+                          label="Link URL"
+                          value={ch.href}
+                          onChange={(v) =>
+                            updateDraft(
+                              (p) => ({
+                                ...p,
+                                contactChannels: p.contactChannels.map((x) =>
+                                  x.id === ch.id ? { ...x, href: v } : x
+                                ),
+                              }),
+                              `ch.href.${ch.id}`
+                            )
+                          }
+                        />
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <VisibilityButton
+                          hidden={Boolean(ch.hidden)}
+                          onToggle={() =>
+                            updateDraft((p) => ({
+                              ...p,
+                              contactChannels: p.contactChannels.map((x) =>
+                                x.id === ch.id ? { ...x, hidden: !x.hidden } : x
+                              ),
+                            }))
+                          }
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateDraft((p) => ({
+                              ...p,
+                              contactChannels: p.contactChannels.filter((x) => x.id !== ch.id),
+                            }))
+                          }
+                          aria-label="Remove contact channel"
+                          className="min-h-[40px] px-2.5 rounded-lg border border-zinc-200 dark:border-[#363b47] amoled:border-zinc-800 text-zinc-500 hover:text-red-600 cursor-pointer"
+                        >
+                          <Trash2 className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* 9. WEBSITE LAYOUT */}
+              {activeTab === 'layout' && (
+                <div className="max-w-3xl space-y-8">
+                  <div className="space-y-4">
                     <div>
                       <h3 className="font-display text-lg font-bold">Page Width Layout</h3>
                       <p className="text-xs text-zinc-500 dark:text-zinc-400">
@@ -1273,7 +2655,8 @@ export default function AdminPanel({
                         <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-end border-t border-zinc-200/80 dark:border-[#323743] amoled:border-zinc-800 pt-4">
                           <div className="sm:col-span-5">
                             <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1.5">
-                              Max Width Value ({draft.layoutSettings.wideMaxWidthUnit === '%' ? '50–100%' : '960–3840px'})
+                              Max Width Value (
+                              {draft.layoutSettings.wideMaxWidthUnit === '%' ? '50–100%' : '960–3840px'})
                             </label>
                             <input
                               type="number"
@@ -1283,13 +2666,16 @@ export default function AdminPanel({
                               onChange={(e) => {
                                 const parsed = Number(e.target.value);
                                 if (!Number.isFinite(parsed)) return;
-                                updateDraft((p) => ({
-                                  ...p,
-                                  layoutSettings: {
-                                    ...p.layoutSettings,
-                                    wideMaxWidthValue: parsed,
-                                  },
-                                }));
+                                updateDraft(
+                                  (p) => ({
+                                    ...p,
+                                    layoutSettings: {
+                                      ...p.layoutSettings,
+                                      wideMaxWidthValue: parsed,
+                                    },
+                                  }),
+                                  'layout.maxWidth'
+                                );
                               }}
                               onBlur={() =>
                                 updateDraft((p) => {
@@ -1377,105 +2763,8 @@ export default function AdminPanel({
                     </div>
                   </div>
 
-                  {/* Hero Metrics Strip */}
-                  <div className="space-y-4 border-t border-zinc-200 dark:border-zinc-800 pt-6">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <h3 className="font-display text-lg font-bold">Hero Highlights Strip</h3>
-                        <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                          Edit, add, hide, or remove columns shown directly under your Hero section.
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const nextMetric: HeroMetricItem = {
-                            id: `metric-${Date.now()}`,
-                            label: 'New Column',
-                            value: 'Value',
-                            hidden: false,
-                          };
-                          updateDraft((p) => ({
-                            ...p,
-                            heroMetrics: [...p.heroMetrics, nextMetric],
-                          }));
-                        }}
-                        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-zinc-950 dark:bg-zinc-100 px-3 py-1.5 text-xs font-medium text-white dark:text-zinc-950 cursor-pointer"
-                      >
-                        <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Add Column</span>
-                      </button>
-                    </div>
-
-                    <div className="space-y-2.5">
-                      {draft.heroMetrics.map((m) => (
-                        <div
-                          key={m.id}
-                          className={`rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-3.5 grid grid-cols-1 sm:grid-cols-5 gap-3 items-end ${
-                            m.hidden ? 'opacity-60' : ''
-                          }`}
-                        >
-                          <div className="sm:col-span-2">
-                            <Field
-                              label="Column Label"
-                              value={m.label}
-                              onChange={(v) =>
-                                updateDraft((p) => ({
-                                  ...p,
-                                  heroMetrics: p.heroMetrics.map((x) =>
-                                    x.id === m.id ? { ...x, label: v } : x
-                                  ),
-                                }))
-                              }
-                            />
-                          </div>
-                          <div className="sm:col-span-2">
-                            <Field
-                              label="Column Value"
-                              value={m.value}
-                              onChange={(v) =>
-                                updateDraft((p) => ({
-                                  ...p,
-                                  heroMetrics: p.heroMetrics.map((x) =>
-                                    x.id === m.id ? { ...x, value: v } : x
-                                  ),
-                                }))
-                              }
-                            />
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <VisibilityButton
-                              hidden={Boolean(m.hidden)}
-                              onToggle={() =>
-                                updateDraft((p) => ({
-                                  ...p,
-                                  heroMetrics: p.heroMetrics.map((x) =>
-                                    x.id === m.id ? { ...x, hidden: !x.hidden } : x
-                                  ),
-                                }))
-                              }
-                            />
-                            <button
-                              type="button"
-                              onClick={() =>
-                                updateDraft((p) => ({
-                                  ...p,
-                                  heroMetrics: p.heroMetrics.filter((x) => x.id !== m.id),
-                                }))
-                              }
-                              aria-label="Delete metric column"
-                              className="min-h-[40px] px-2.5 rounded-lg border border-zinc-200 dark:border-zinc-800 text-zinc-500 hover:text-red-600 cursor-pointer"
-                            >
-                              <Trash2 className="h-4 w-4" aria-hidden="true" />
-                            </button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
                   {/* Section Visibility Toggles */}
-                  <div className="space-y-4 border-t border-zinc-200 dark:border-zinc-800 pt-6">
+                  <div className="space-y-4 border-t border-zinc-200 dark:border-[#323743] amoled:border-zinc-800 pt-6">
                     <div>
                       <h3 className="font-display text-lg font-bold">Section Visibility</h3>
                       <p className="text-xs text-zinc-500 dark:text-zinc-400">
@@ -1483,7 +2772,7 @@ export default function AdminPanel({
                       </p>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                       {VISIBILITY_CONTROLS.map((item) => {
                         const visible = draft.sectionVisibility[item.key];
                         return (
@@ -1501,8 +2790,8 @@ export default function AdminPanel({
                             }
                             className={`flex min-h-[44px] items-center justify-between gap-2 rounded-xl border px-3.5 py-2 text-xs font-medium transition-colors cursor-pointer ${
                               visible
-                                ? 'border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100'
-                                : 'border-zinc-200/70 dark:border-zinc-800/70 bg-zinc-100 dark:bg-zinc-900/50 text-zinc-500 dark:text-zinc-400'
+                                ? 'border-zinc-200 dark:border-[#363b47] amoled:border-zinc-800 bg-white dark:bg-[#22252c] amoled:bg-zinc-950 text-zinc-900 dark:text-zinc-100'
+                                : 'border-zinc-200/70 dark:border-[#323743]/70 amoled:border-zinc-800/70 bg-zinc-100 dark:bg-[#1f2228] amoled:bg-zinc-900/50 text-zinc-500 dark:text-zinc-400'
                             }`}
                           >
                             <span>{item.label}</span>
@@ -1517,28 +2806,39 @@ export default function AdminPanel({
                     </div>
                   </div>
 
-                  {/* Section Headings */}
-                  <div className="space-y-4 border-t border-zinc-200 dark:border-zinc-800 pt-6">
-                    <h3 className="font-display text-lg font-bold">Section Headings</h3>
+                  {/* Section Renaming & Headings */}
+                  <div className="space-y-4 border-t border-zinc-200 dark:border-[#323743] amoled:border-zinc-800 pt-6">
+                    <div>
+                      <h3 className="font-display text-lg font-bold">Section Headings &amp; Labels</h3>
+                      <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                        Rename section kickers, titles, and intro copy shown on your public page.
+                      </p>
+                    </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <Field
                         label="Projects Kicker"
                         value={draft.sectionCopy.projectsKicker}
                         onChange={(v) =>
-                          updateDraft((p) => ({
-                            ...p,
-                            sectionCopy: { ...p.sectionCopy, projectsKicker: v },
-                          }))
+                          updateDraft(
+                            (p) => ({
+                              ...p,
+                              sectionCopy: { ...p.sectionCopy, projectsKicker: v },
+                            }),
+                            'copy.projectsKicker'
+                          )
                         }
                       />
                       <Field
                         label="Resume Kicker"
                         value={draft.sectionCopy.resumeKicker}
                         onChange={(v) =>
-                          updateDraft((p) => ({
-                            ...p,
-                            sectionCopy: { ...p.sectionCopy, resumeKicker: v },
-                          }))
+                          updateDraft(
+                            (p) => ({
+                              ...p,
+                              sectionCopy: { ...p.sectionCopy, resumeKicker: v },
+                            }),
+                            'copy.resumeKicker'
+                          )
                         }
                       />
                     </div>
@@ -1546,20 +2846,26 @@ export default function AdminPanel({
                       label="Projects Heading"
                       value={draft.sectionCopy.projectsHeading}
                       onChange={(v) =>
-                        updateDraft((p) => ({
-                          ...p,
-                          sectionCopy: { ...p.sectionCopy, projectsHeading: v },
-                        }))
+                        updateDraft(
+                          (p) => ({
+                            ...p,
+                            sectionCopy: { ...p.sectionCopy, projectsHeading: v },
+                          }),
+                          'copy.projectsHeading'
+                        )
                       }
                     />
                     <Field
                       label="Resume Heading"
                       value={draft.sectionCopy.resumeHeading}
                       onChange={(v) =>
-                        updateDraft((p) => ({
-                          ...p,
-                          sectionCopy: { ...p.sectionCopy, resumeHeading: v },
-                        }))
+                        updateDraft(
+                          (p) => ({
+                            ...p,
+                            sectionCopy: { ...p.sectionCopy, resumeHeading: v },
+                          }),
+                          'copy.resumeHeading'
+                        )
                       }
                     />
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -1567,20 +2873,26 @@ export default function AdminPanel({
                         label="Contact Kicker"
                         value={draft.sectionCopy.contactKicker}
                         onChange={(v) =>
-                          updateDraft((p) => ({
-                            ...p,
-                            sectionCopy: { ...p.sectionCopy, contactKicker: v },
-                          }))
+                          updateDraft(
+                            (p) => ({
+                              ...p,
+                              sectionCopy: { ...p.sectionCopy, contactKicker: v },
+                            }),
+                            'copy.contactKicker'
+                          )
                         }
                       />
                       <Field
                         label="Contact Heading"
                         value={draft.sectionCopy.contactHeading}
                         onChange={(v) =>
-                          updateDraft((p) => ({
-                            ...p,
-                            sectionCopy: { ...p.sectionCopy, contactHeading: v },
-                          }))
+                          updateDraft(
+                            (p) => ({
+                              ...p,
+                              sectionCopy: { ...p.sectionCopy, contactHeading: v },
+                            }),
+                            'copy.contactHeading'
+                          )
                         }
                       />
                     </div>
@@ -1589,88 +2901,104 @@ export default function AdminPanel({
                       rows={2}
                       value={draft.sectionCopy.contactIntro}
                       onChange={(v) =>
-                        updateDraft((p) => ({
-                          ...p,
-                          sectionCopy: { ...p.sectionCopy, contactIntro: v },
-                        }))
+                        updateDraft(
+                          (p) => ({
+                            ...p,
+                            sectionCopy: { ...p.sectionCopy, contactIntro: v },
+                          }),
+                          'copy.contactIntro'
+                        )
                       }
                     />
                   </div>
+                </div>
+              )}
 
-                  {/* SEO & AI Discovery (AIO) */}
-                  <div className="space-y-4 border-t border-zinc-200 dark:border-[#323743] amoled:border-zinc-800 pt-6">
-                    <div>
-                      <h3 className="font-display text-lg font-bold">SEO &amp; AI Discovery (AIO)</h3>
-                      <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                        Leave fields blank to generate metadata, JSON-LD schema, and <code className="font-mono">/llm.txt</code> automatically from your live profile, projects, and skills.
-                      </p>
+              {/* 10. SEO / AIO */}
+              {activeTab === 'seo' && (
+                <div className="max-w-3xl space-y-5">
+                  <div>
+                    <h3 className="font-display text-lg font-bold">SEO &amp; AI Discovery (AIO)</h3>
+                    <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                      Leave fields blank to generate metadata, JSON-LD schema, and{' '}
+                      <code className="font-mono">/llm.txt</code> automatically from your live profile, projects, and skills.
+                    </p>
+                  </div>
+
+                  <div className="rounded-xl border border-zinc-200 dark:border-[#323743] amoled:border-zinc-800 bg-white dark:bg-[#22252c] amoled:bg-zinc-950 p-5 space-y-4">
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
+                      <span className="font-medium text-zinc-700 dark:text-zinc-300">Live Endpoints:</span>
+                      <a
+                        href="/robots.txt"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-mono text-blue-600 dark:text-blue-400 hover:underline"
+                      >
+                        /robots.txt
+                      </a>
+                      <a
+                        href="/llm.txt"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-mono text-blue-600 dark:text-blue-400 hover:underline"
+                      >
+                        /llm.txt
+                      </a>
+                      <a
+                        href="/llms.txt"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-mono text-blue-600 dark:text-blue-400 hover:underline"
+                      >
+                        /llms.txt
+                      </a>
+                      <a
+                        href="/llms-full.txt"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-mono text-blue-600 dark:text-blue-400 hover:underline"
+                      >
+                        /llms-full.txt
+                      </a>
+                      <a
+                        href="/sitemap.xml"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-mono text-blue-600 dark:text-blue-400 hover:underline"
+                      >
+                        /sitemap.xml
+                      </a>
                     </div>
 
-                    <div className="rounded-xl border border-zinc-200 dark:border-[#323743] amoled:border-zinc-800 bg-white dark:bg-[#22252c] amoled:bg-zinc-950 p-4 space-y-4">
-                      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
-                        <span className="font-medium text-zinc-700 dark:text-zinc-300">Live Endpoints:</span>
-                        <a
-                          href="/robots.txt"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="font-mono text-blue-600 dark:text-blue-400 hover:underline"
-                        >
-                          /robots.txt
-                        </a>
-                        <a
-                          href="/llm.txt"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="font-mono text-blue-600 dark:text-blue-400 hover:underline"
-                        >
-                          /llm.txt
-                        </a>
-                        <a
-                          href="/llms.txt"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="font-mono text-blue-600 dark:text-blue-400 hover:underline"
-                        >
-                          /llms.txt
-                        </a>
-                        <a
-                          href="/sitemap.xml"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="font-mono text-blue-600 dark:text-blue-400 hover:underline"
-                        >
-                          /sitemap.xml
-                        </a>
-                      </div>
+                    <Field
+                      label="Custom SEO Title (optional, 30–60 chars recommended)"
+                      value={draft.seo.metaTitle}
+                      onChange={(v) =>
+                        updateDraft(
+                          (p) => ({ ...p, seo: { ...p.seo, metaTitle: v } }),
+                          'seo.metaTitle'
+                        )
+                      }
+                    />
 
-                      <Field
-                        label="Custom SEO Title (optional, 30–60 chars recommended)"
-                        value={draft.seo.metaTitle}
-                        onChange={(v) =>
-                          updateDraft((p) => ({
-                            ...p,
-                            seo: { ...p.seo, metaTitle: v },
-                          }))
-                        }
-                      />
+                    <TextAreaField
+                      label="Custom Meta Description (optional, 120–160 chars recommended)"
+                      rows={2}
+                      value={draft.seo.metaDescription}
+                      onChange={(v) =>
+                        updateDraft(
+                          (p) => ({ ...p, seo: { ...p.seo, metaDescription: v } }),
+                          'seo.metaDescription'
+                        )
+                      }
+                    />
 
-                      <TextAreaField
-                        label="Custom Meta Description (optional, 120–160 chars recommended)"
-                        rows={2}
-                        value={draft.seo.metaDescription}
-                        onChange={(v) =>
-                          updateDraft((p) => ({
-                            ...p,
-                            seo: { ...p.seo, metaDescription: v },
-                          }))
-                        }
-                      />
-
-                      <Field
-                        label="SEO Keywords (comma-separated, optional)"
-                        value={draft.seo.keywords.join(', ')}
-                        onChange={(v) =>
-                          updateDraft((p) => ({
+                    <Field
+                      label="SEO Keywords (comma-separated, optional)"
+                      value={draft.seo.keywords.join(', ')}
+                      onChange={(v) =>
+                        updateDraft(
+                          (p) => ({
                             ...p,
                             seo: {
                               ...p.seo,
@@ -1679,1054 +3007,173 @@ export default function AdminPanel({
                                 .map((k) => k.trim())
                                 .filter(Boolean),
                             },
-                          }))
-                        }
-                      />
+                          }),
+                          'seo.keywords'
+                        )
+                      }
+                    />
 
-                      <TextAreaField
-                        label="AI Overview / AIO Bio Summary (for llm.txt & Schema.org, optional)"
-                        rows={3}
-                        value={draft.seo.aiSummary}
-                        onChange={(v) =>
-                          updateDraft((p) => ({
-                            ...p,
-                            seo: { ...p.seo, aiSummary: v },
-                          }))
-                        }
-                      />
+                    <TextAreaField
+                      label="AI Overview / AIO Bio Summary (for llm.txt & Schema.org, optional)"
+                      rows={3}
+                      value={draft.seo.aiSummary}
+                      onChange={(v) =>
+                        updateDraft(
+                          (p) => ({ ...p, seo: { ...p.seo, aiSummary: v } }),
+                          'seo.aiSummary'
+                        )
+                      }
+                    />
 
-                      <div className="flex items-center justify-between gap-4 pt-1 border-t border-zinc-200/80 dark:border-[#323743] amoled:border-zinc-800">
-                        <div>
-                          <p className="text-xs font-medium text-zinc-900 dark:text-zinc-100">
-                            Allow AI Search &amp; LLM Crawlers in robots.txt
-                          </p>
-                          <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                            Controls GPTBot, OAI-SearchBot, ClaudeBot, PerplexityBot, and Google-Extended.
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            updateDraft((p) => ({
-                              ...p,
-                              seo: {
-                                ...p.seo,
-                                allowAiCrawlers: !p.seo.allowAiCrawlers,
-                              },
-                            }))
-                          }
-                          className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors shrink-0 cursor-pointer ${
-                            draft.seo.allowAiCrawlers
-                              ? 'border-blue-600 bg-blue-600 text-white'
-                              : 'border-zinc-200 dark:border-[#363b47] bg-zinc-100 dark:bg-[#2a2e37] text-zinc-700 dark:text-zinc-300'
-                          }`}
-                        >
-                          {draft.seo.allowAiCrawlers ? 'Allowed' : 'Blocked'}
-                        </button>
+                    <div className="flex items-center justify-between gap-4 pt-2 border-t border-zinc-200/80 dark:border-[#323743] amoled:border-zinc-800">
+                      <div>
+                        <p className="text-xs font-medium text-zinc-900 dark:text-zinc-100">
+                          Allow AI Search &amp; LLM Crawlers in robots.txt
+                        </p>
+                        <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                          Controls GPTBot, OAI-SearchBot, ClaudeBot, PerplexityBot, and Google-Extended.
+                        </p>
                       </div>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* PROJECTS TAB */}
-              {activeTab === 'projects' && (
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-                  {/* Project List */}
-                  <div className="lg:col-span-5 space-y-3">
-                    <div className="flex items-center justify-between">
-                      <h3 className="font-display text-lg font-bold">All Projects</h3>
                       <button
                         type="button"
-                        onClick={addProject}
-                        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-zinc-950 dark:bg-zinc-100 px-3 py-1.5 text-xs font-medium text-white dark:text-zinc-950 hover:bg-zinc-800 dark:hover:bg-zinc-200 transition-colors cursor-pointer"
-                      >
-                        <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Add Project</span>
-                      </button>
-                    </div>
-
-                    <div className="divide-y divide-zinc-200 dark:divide-zinc-800 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950">
-                      {draft.projects.map((proj, index) => {
-                        const selected = editingProject?.id === proj.id;
-                        return (
-                          <div
-                            key={proj.id}
-                            className={`flex items-center justify-between gap-2 p-3 ${
-                              selected ? 'bg-blue-50/60 dark:bg-blue-950/25' : ''
-                            } ${proj.hidden ? 'opacity-60' : ''}`}
-                          >
-                            <button
-                              type="button"
-                              onClick={() => setEditingProjectId(proj.id)}
-                              className="min-w-0 flex-1 text-left cursor-pointer"
-                            >
-                              <p className="truncate text-sm font-medium text-zinc-950 dark:text-zinc-100">
-                                {proj.title} {proj.hidden ? '(Hidden)' : ''}
-                              </p>
-                              <p className="truncate text-xs text-zinc-500 dark:text-zinc-400">
-                                {proj.organization} · {proj.category}
-                              </p>
-                            </button>
-
-                            <div className="flex items-center gap-1 shrink-0">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  updateProjectField(proj.id, { hidden: !proj.hidden })
-                                }
-                                title={proj.hidden ? 'Show on site' : 'Hide from site'}
-                                aria-label={proj.hidden ? `Show ${proj.title}` : `Hide ${proj.title}`}
-                                className="p-1.5 rounded text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
-                              >
-                                {proj.hidden ? (
-                                  <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
-                                ) : (
-                                  <Eye className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" aria-hidden="true" />
-                                )}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => moveProject(index, -1)}
-                                disabled={index === 0}
-                                aria-label="Move up"
-                                className="p-1.5 rounded text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-30 cursor-pointer"
-                              >
-                                <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => moveProject(index, 1)}
-                                disabled={index === draft.projects.length - 1}
-                                aria-label="Move down"
-                                className="p-1.5 rounded text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-30 cursor-pointer"
-                              >
-                                <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => deleteProject(proj.id)}
-                                aria-label={`Delete ${proj.title}`}
-                                className="p-1.5 rounded text-zinc-500 hover:text-red-600 dark:hover:text-red-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Active Project Editor */}
-                  <div className="lg:col-span-7">
-                    {editingProject ? (
-                      <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-5 space-y-4">
-                        <div className="flex items-center justify-between gap-3">
-                          <h4 className="font-display text-base font-bold truncate">
-                            Editing: {editingProject.title}
-                          </h4>
-                          <VisibilityButton
-                            hidden={Boolean(editingProject.hidden)}
-                            onToggle={() =>
-                              updateProjectField(editingProject.id, {
-                                hidden: !editingProject.hidden,
-                              })
-                            }
-                          />
-                        </div>
-
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                          <Field
-                            label="Project Title"
-                            value={editingProject.title}
-                            onChange={(v) => updateProjectField(editingProject.id, { title: v })}
-                          />
-                          <Field
-                            label="Organization / Context"
-                            value={editingProject.organization}
-                            onChange={(v) =>
-                              updateProjectField(editingProject.id, { organization: v })
-                            }
-                          />
-
-                          <div>
-                            <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1.5">
-                              Category
-                            </label>
-                            <select
-                              value={editingProject.category}
-                              onChange={(e) =>
-                                updateProjectField(editingProject.id, {
-                                  category: e.target.value as Exclude<ProjectCategory, 'All'>,
-                                })
-                              }
-                              className="w-full min-h-[40px] rounded-lg border border-zinc-300 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 px-3 py-2 text-sm"
-                            >
-                              {PROJECT_CATEGORIES.map((cat) => (
-                                <option key={cat} value={cat}>
-                                  {cat}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-
-                          <div>
-                            <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1.5">
-                              Visibility Label
-                            </label>
-                            <select
-                              value={editingProject.visibility}
-                              onChange={(e) =>
-                                updateProjectField(editingProject.id, {
-                                  visibility: e.target.value as ProjectVisibility,
-                                })
-                              }
-                              className="w-full min-h-[40px] rounded-lg border border-zinc-300 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 px-3 py-2 text-sm"
-                            >
-                              {PROJECT_VISIBILITIES.map((vis) => (
-                                <option key={vis} value={vis}>
-                                  {vis}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-
-                          <Field
-                            label="Year / Period"
-                            value={editingProject.year}
-                            onChange={(v) => updateProjectField(editingProject.id, { year: v })}
-                          />
-                          <Field
-                            label="Primary Language / Stack"
-                            value={editingProject.primaryLanguage}
-                            onChange={(v) =>
-                              updateProjectField(editingProject.id, { primaryLanguage: v })
-                            }
-                          />
-                        </div>
-
-                        <TextAreaField
-                          label="Short Summary (Card)"
-                          rows={2}
-                          value={editingProject.summary}
-                          onChange={(v) => updateProjectField(editingProject.id, { summary: v })}
-                        />
-
-                        <TextAreaField
-                          label="Full Description (Modal)"
-                          rows={3}
-                          value={editingProject.description}
-                          onChange={(v) =>
-                            updateProjectField(editingProject.id, { description: v })
-                          }
-                        />
-
-                        <Field
-                          label="Technologies (comma-separated)"
-                          value={editingProject.stack.join(', ')}
-                          onChange={(v) =>
-                            updateProjectField(editingProject.id, {
-                              stack: v
-                                .split(',')
-                                .map((s) => s.trim())
-                                .filter(Boolean),
-                            })
-                          }
-                        />
-
-                        <TextAreaField
-                          label="Key Highlights (one per line)"
-                          rows={3}
-                          value={editingProject.highlights.join('\n')}
-                          onChange={(v) =>
-                            updateProjectField(editingProject.id, {
-                              highlights: v
-                                .split('\n')
-                                .map((s) => s.trim())
-                                .filter(Boolean),
-                            })
-                          }
-                        />
-
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                          <Field
-                            label="Public GitHub Repo Name (optional)"
-                            value={editingProject.repoName || ''}
-                            onChange={(v) =>
-                              updateProjectField(editingProject.id, {
-                                repoName: v || undefined,
-                              })
-                            }
-                          />
-                          <Field
-                            label="Public GitHub Repo URL (optional)"
-                            value={editingProject.repoUrl || ''}
-                            onChange={(v) =>
-                              updateProjectField(editingProject.id, {
-                                repoUrl: v || undefined,
-                              })
-                            }
-                          />
-                        </div>
-
-                        <ImageEditorField
-                          title="Project Cover Image"
-                          sessionToken={sessionToken}
-                          imageUrl={editingProject.imageUrl || ''}
-                          imageAlt={editingProject.imageAlt || ''}
-                          onChangeUrl={(v) =>
-                            updateProjectField(editingProject.id, {
-                              imageUrl: v || undefined,
-                            })
-                          }
-                          onChangeAlt={(v) =>
-                            updateProjectField(editingProject.id, {
-                              imageAlt: v || undefined,
-                            })
-                          }
-                        />
-                      </div>
-                    ) : (
-                      <p className="text-sm text-zinc-500">Select or add a project to edit.</p>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {/* EXPERIENCE TAB */}
-              {activeTab === 'experience' && (
-                <div className="max-w-3xl space-y-5">
-                  <div className="flex items-center justify-between">
-                    <h3 className="font-display text-lg font-bold">Work Experience</h3>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const nextExp: ExperienceItem = {
-                          id: `exp-${Date.now()}`,
-                          role: 'Software Developer',
-                          organization: 'Company Name',
-                          location: 'Remote',
-                          period: '2025 — Present',
-                          summary: 'Role overview and main responsibilities.',
-                          deliverables: ['Delivered key application features'],
-                          hidden: false,
-                        };
-                        updateDraft((p) => ({ ...p, experience: [nextExp, ...p.experience] }));
-                      }}
-                      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-zinc-950 dark:bg-zinc-100 px-3 py-1.5 text-xs font-medium text-white dark:text-zinc-950 cursor-pointer"
-                    >
-                      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Add Role</span>
-                    </button>
-                  </div>
-
-                  {draft.experience.map((exp) => (
-                    <div
-                      key={exp.id}
-                      className={`rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-5 space-y-4 ${
-                        exp.hidden ? 'opacity-60' : ''
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <h4 className="font-display font-semibold">
-                          {exp.role} {exp.hidden ? '(Hidden)' : ''}
-                        </h4>
-                        <div className="flex items-center gap-2">
-                          <VisibilityButton
-                            hidden={Boolean(exp.hidden)}
-                            onToggle={() =>
-                              updateDraft((p) => ({
-                                ...p,
-                                experience: p.experience.map((x) =>
-                                  x.id === exp.id ? { ...x, hidden: !x.hidden } : x
-                                ),
-                              }))
-                            }
-                          />
-                          <button
-                            type="button"
-                            onClick={() =>
-                              updateDraft((p) => ({
-                                ...p,
-                                experience: p.experience.filter((item) => item.id !== exp.id),
-                              }))
-                            }
-                            className="text-xs text-red-600 dark:text-red-400 hover:underline cursor-pointer"
-                          >
-                            Remove
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <Field
-                          label="Role"
-                          value={exp.role}
-                          onChange={(v) =>
-                            updateDraft((p) => ({
-                              ...p,
-                              experience: p.experience.map((x) =>
-                                x.id === exp.id ? { ...x, role: v } : x
-                              ),
-                            }))
-                          }
-                        />
-                        <Field
-                          label="Organization"
-                          value={exp.organization}
-                          onChange={(v) =>
-                            updateDraft((p) => ({
-                              ...p,
-                              experience: p.experience.map((x) =>
-                                x.id === exp.id ? { ...x, organization: v } : x
-                              ),
-                            }))
-                          }
-                        />
-                        <Field
-                          label="Location"
-                          value={exp.location}
-                          onChange={(v) =>
-                            updateDraft((p) => ({
-                              ...p,
-                              experience: p.experience.map((x) =>
-                                x.id === exp.id ? { ...x, location: v } : x
-                              ),
-                            }))
-                          }
-                        />
-                        <Field
-                          label="Period"
-                          value={exp.period}
-                          onChange={(v) =>
-                            updateDraft((p) => ({
-                              ...p,
-                              experience: p.experience.map((x) =>
-                                x.id === exp.id ? { ...x, period: v } : x
-                              ),
-                            }))
-                          }
-                        />
-                      </div>
-
-                      <TextAreaField
-                        label="Summary"
-                        rows={2}
-                        value={exp.summary}
-                        onChange={(v) =>
+                        onClick={() =>
                           updateDraft((p) => ({
                             ...p,
-                            experience: p.experience.map((x) =>
-                              x.id === exp.id ? { ...x, summary: v } : x
-                            ),
+                            seo: {
+                              ...p.seo,
+                              allowAiCrawlers: !p.seo.allowAiCrawlers,
+                            },
                           }))
                         }
-                      />
-
-                      <TextAreaField
-                        label="Bullet Points (one per line)"
-                        rows={4}
-                        value={exp.deliverables.join('\n')}
-                        onChange={(v) =>
-                          updateDraft((p) => ({
-                            ...p,
-                            experience: p.experience.map((x) =>
-                              x.id === exp.id
-                                ? {
-                                    ...x,
-                                    deliverables: v
-                                      .split('\n')
-                                      .map((s) => s.trim())
-                                      .filter(Boolean),
-                                  }
-                                : x
-                            ),
-                          }))
-                        }
-                      />
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {/* EDUCATION & CERTS TAB */}
-              {activeTab === 'education' && (
-                <div className="max-w-3xl space-y-8">
-                  <div className="space-y-4">
-                    <div className="flex items-center justify-between">
-                      <h3 className="font-display text-lg font-bold">Education</h3>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const nextEdu: EducationItem = {
-                            id: `edu-${Date.now()}`,
-                            degree: 'Degree / Diploma',
-                            institution: 'Institution Name',
-                            period: '2022 — 2026',
-                            hidden: false,
-                          };
-                          updateDraft((p) => ({ ...p, education: [nextEdu, ...p.education] }));
-                        }}
-                        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-zinc-950 dark:bg-zinc-100 px-3 py-1.5 text-xs font-medium text-white dark:text-zinc-950 cursor-pointer"
-                      >
-                        <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Add Education</span>
-                      </button>
-                    </div>
-
-                    {draft.education.map((edu) => (
-                      <div
-                        key={edu.id}
-                        className={`rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-5 space-y-3 ${
-                          edu.hidden ? 'opacity-60' : ''
+                        className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors shrink-0 cursor-pointer ${
+                          draft.seo.allowAiCrawlers
+                            ? 'border-blue-600 bg-blue-600 text-white'
+                            : 'border-zinc-200 dark:border-[#363b47] bg-zinc-100 dark:bg-[#2a2e37] text-zinc-700 dark:text-zinc-300'
                         }`}
                       >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-medium text-zinc-500">
-                            {edu.hidden ? 'Hidden from public CV' : 'Visible'}
-                          </span>
-                          <div className="flex items-center gap-2">
-                            <VisibilityButton
-                              hidden={Boolean(edu.hidden)}
-                              onToggle={() =>
-                                updateDraft((p) => ({
-                                  ...p,
-                                  education: p.education.map((x) =>
-                                    x.id === edu.id ? { ...x, hidden: !x.hidden } : x
-                                  ),
-                                }))
-                              }
-                            />
-                            <button
-                              type="button"
-                              onClick={() =>
-                                updateDraft((p) => ({
-                                  ...p,
-                                  education: p.education.filter((x) => x.id !== edu.id),
-                                }))
-                              }
-                              className="text-xs text-red-600 dark:text-red-400 hover:underline cursor-pointer"
-                            >
-                              Remove
-                            </button>
-                          </div>
-                        </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                          <Field
-                            label="Degree"
-                            value={edu.degree}
-                            onChange={(v) =>
-                              updateDraft((p) => ({
-                                ...p,
-                                education: p.education.map((x) =>
-                                  x.id === edu.id ? { ...x, degree: v } : x
-                                ),
-                              }))
-                            }
-                          />
-                          <Field
-                            label="Institution"
-                            value={edu.institution}
-                            onChange={(v) =>
-                              updateDraft((p) => ({
-                                ...p,
-                                education: p.education.map((x) =>
-                                  x.id === edu.id ? { ...x, institution: v } : x
-                                ),
-                              }))
-                            }
-                          />
-                          <Field
-                            label="Period"
-                            value={edu.period}
-                            onChange={(v) =>
-                              updateDraft((p) => ({
-                                ...p,
-                                education: p.education.map((x) =>
-                                  x.id === edu.id ? { ...x, period: v } : x
-                                ),
-                              }))
-                            }
-                          />
-                          <Field
-                            label="Notes (optional)"
-                            value={edu.notes || ''}
-                            onChange={(v) =>
-                              updateDraft((p) => ({
-                                ...p,
-                                education: p.education.map((x) =>
-                                  x.id === edu.id ? { ...x, notes: v || undefined } : x
-                                ),
-                              }))
-                            }
-                          />
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-
-                  <div className="space-y-4">
-                    <div className="flex items-center justify-between">
-                      <h3 className="font-display text-lg font-bold">Certificates</h3>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const nextCert: CertificateItem = {
-                            id: `cert-${Date.now()}`,
-                            title: 'New Certificate',
-                            subtitle: 'Issuing organization or course',
-                            date: '2026',
-                            hidden: false,
-                          };
-                          updateDraft((p) => ({
-                            ...p,
-                            certificates: [nextCert, ...p.certificates],
-                          }));
-                        }}
-                        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-zinc-950 dark:bg-zinc-100 px-3 py-1.5 text-xs font-medium text-white dark:text-zinc-950 cursor-pointer"
-                      >
-                        <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Add Certificate</span>
+                        {draft.seo.allowAiCrawlers ? 'Allowed' : 'Blocked'}
                       </button>
                     </div>
-
-                    {draft.certificates.map((cert) => (
-                      <div
-                        key={cert.id}
-                        className={`rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-4 grid grid-cols-1 sm:grid-cols-5 gap-3 items-end ${
-                          cert.hidden ? 'opacity-60' : ''
-                        }`}
-                      >
-                        <Field
-                          label="Title"
-                          value={cert.title}
-                          onChange={(v) =>
-                            updateDraft((p) => ({
-                              ...p,
-                              certificates: p.certificates.map((x) =>
-                                x.id === cert.id ? { ...x, title: v } : x
-                              ),
-                            }))
-                          }
-                        />
-                        <div className="sm:col-span-2">
-                          <Field
-                            label="Subtitle"
-                            value={cert.subtitle}
-                            onChange={(v) =>
-                              updateDraft((p) => ({
-                                ...p,
-                                certificates: p.certificates.map((x) =>
-                                  x.id === cert.id ? { ...x, subtitle: v } : x
-                                ),
-                              }))
-                            }
-                          />
-                        </div>
-                        <Field
-                          label="Date"
-                          value={cert.date}
-                          onChange={(v) =>
-                            updateDraft((p) => ({
-                              ...p,
-                              certificates: p.certificates.map((x) =>
-                                x.id === cert.id ? { ...x, date: v } : x
-                              ),
-                            }))
-                          }
-                        />
-                        <div className="flex items-center gap-2">
-                          <VisibilityButton
-                            hidden={Boolean(cert.hidden)}
-                            onToggle={() =>
-                              updateDraft((p) => ({
-                                ...p,
-                                certificates: p.certificates.map((x) =>
-                                  x.id === cert.id ? { ...x, hidden: !x.hidden } : x
-                                ),
-                              }))
-                            }
-                          />
-                          <button
-                            type="button"
-                            onClick={() =>
-                              updateDraft((p) => ({
-                                ...p,
-                                certificates: p.certificates.filter((x) => x.id !== cert.id),
-                              }))
-                            }
-                            aria-label="Remove certificate"
-                            className="min-h-[40px] px-2.5 rounded-lg border border-zinc-200 dark:border-zinc-800 text-zinc-500 hover:text-red-600 cursor-pointer"
-                          >
-                            <Trash2 className="h-4 w-4" aria-hidden="true" />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
                   </div>
                 </div>
               )}
 
-              {/* SKILLS TAB */}
-              {activeTab === 'skills' && (
-                <div className="max-w-3xl space-y-5">
-                  <div className="flex items-center justify-between">
-                    <h3 className="font-display text-lg font-bold">Technical Skill Groups</h3>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const nextGroup: SkillGroup = {
-                          id: `sg-${Date.now()}`,
-                          group: 'New Skill Group',
-                          items: [{ name: 'Tool or Language', context: 'Primary application' }],
-                          hidden: false,
-                        };
-                        updateDraft((p) => ({ ...p, skillGroups: [...p.skillGroups, nextGroup] }));
-                      }}
-                      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-zinc-950 dark:bg-zinc-100 px-3 py-1.5 text-xs font-medium text-white dark:text-zinc-950 cursor-pointer"
-                    >
-                      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Add Group</span>
-                    </button>
-                  </div>
-
-                  {draft.skillGroups.map((sg) => (
-                    <div
-                      key={sg.id}
-                      className={`rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-5 space-y-4 ${
-                        sg.hidden ? 'opacity-60' : ''
-                      }`}
-                    >
-                      <div className="flex items-end justify-between gap-3">
-                        <div className="flex-1">
-                          <Field
-                            label="Group Heading"
-                            value={sg.group}
-                            onChange={(v) =>
-                              updateDraft((p) => ({
-                                ...p,
-                                skillGroups: p.skillGroups.map((x) =>
-                                  x.id === sg.id ? { ...x, group: v } : x
-                                ),
-                              }))
-                            }
-                          />
-                        </div>
-                        <VisibilityButton
-                          hidden={Boolean(sg.hidden)}
-                          onToggle={() =>
-                            updateDraft((p) => ({
-                              ...p,
-                              skillGroups: p.skillGroups.map((x) =>
-                                x.id === sg.id ? { ...x, hidden: !x.hidden } : x
-                              ),
-                            }))
-                          }
-                        />
-                        <button
-                          type="button"
-                          onClick={() =>
-                            updateDraft((p) => ({
-                              ...p,
-                              skillGroups: p.skillGroups.filter((x) => x.id !== sg.id),
-                            }))
-                          }
-                          className="min-h-[40px] px-3 rounded-lg border border-zinc-200 dark:border-zinc-800 text-xs text-red-600 dark:text-red-400 cursor-pointer"
-                        >
-                          Remove Group
-                        </button>
-                      </div>
-
-                      <div className="space-y-2.5">
-                        {sg.items.map((item, idx) => (
-                          <div
-                            key={idx}
-                            className={`grid grid-cols-1 sm:grid-cols-6 gap-2.5 items-end ${
-                              item.hidden ? 'opacity-60' : ''
-                            }`}
-                          >
-                            <div className="sm:col-span-2">
-                              <Field
-                                label="Skill"
-                                value={item.name}
-                                onChange={(v) =>
-                                  updateDraft((p) => ({
-                                    ...p,
-                                    skillGroups: p.skillGroups.map((x) =>
-                                      x.id === sg.id
-                                        ? {
-                                            ...x,
-                                            items: x.items.map((it, i) =>
-                                              i === idx ? { ...it, name: v } : it
-                                            ),
-                                          }
-                                        : x
-                                    ),
-                                  }))
-                                }
-                              />
-                            </div>
-                            <div className="sm:col-span-3">
-                              <Field
-                                label="Context"
-                                value={item.context}
-                                onChange={(v) =>
-                                  updateDraft((p) => ({
-                                    ...p,
-                                    skillGroups: p.skillGroups.map((x) =>
-                                      x.id === sg.id
-                                        ? {
-                                            ...x,
-                                            items: x.items.map((it, i) =>
-                                              i === idx ? { ...it, context: v } : it
-                                            ),
-                                          }
-                                        : x
-                                    ),
-                                  }))
-                                }
-                              />
-                            </div>
-                            <div className="flex items-center gap-1.5">
-                              <VisibilityButton
-                                hidden={Boolean(item.hidden)}
-                                onToggle={() =>
-                                  updateDraft((p) => ({
-                                    ...p,
-                                    skillGroups: p.skillGroups.map((x) =>
-                                      x.id === sg.id
-                                        ? {
-                                            ...x,
-                                            items: x.items.map((it, i) =>
-                                              i === idx ? { ...it, hidden: !it.hidden } : it
-                                            ),
-                                          }
-                                        : x
-                                    ),
-                                  }))
-                                }
-                              />
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  updateDraft((p) => ({
-                                    ...p,
-                                    skillGroups: p.skillGroups.map((x) =>
-                                      x.id === sg.id
-                                        ? { ...x, items: x.items.filter((_, i) => i !== idx) }
-                                        : x
-                                    ),
-                                  }))
-                                }
-                                aria-label="Delete skill item"
-                                className="min-h-[40px] px-2.5 rounded-lg border border-zinc-200 dark:border-zinc-800 text-zinc-500 hover:text-red-600 cursor-pointer"
-                              >
-                                <Trash2 className="h-4 w-4" aria-hidden="true" />
-                              </button>
-                            </div>
-                          </div>
-                        ))}
-                        <button
-                          type="button"
-                          onClick={() =>
-                            updateDraft((p) => ({
-                              ...p,
-                              skillGroups: p.skillGroups.map((x) =>
-                                x.id === sg.id
-                                  ? { ...x, items: [...x.items, { name: '', context: '' }] }
-                                  : x
-                              ),
-                            }))
-                          }
-                          className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
-                        >
-                          + Add Skill Item
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {/* CONTACT & INBOX TAB */}
-              {activeTab === 'contact' && (
-                <div className="max-w-3xl space-y-8">
-                  <div className="space-y-4">
-                    <div className="flex items-center justify-between">
-                      <h3 className="font-display text-lg font-bold">Contact Channels</h3>
+              {/* 11. CONTACT INBOX */}
+              {activeTab === 'inbox' && (
+                <div className="max-w-3xl space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <h3 className="font-display text-lg font-bold">
+                      Contact Inbox ({inquiries.length})
+                    </h3>
+                    <div className="flex items-center gap-2">
                       <button
                         type="button"
-                        onClick={() => {
-                          const nextCh: ContactChannel = {
-                            id: `ch-${Date.now()}`,
-                            label: 'Website',
-                            handle: 'example.com',
-                            href: 'https://example.com',
-                            external: true,
-                            hidden: false,
-                          };
-                          updateDraft((p) => ({
-                            ...p,
-                            contactChannels: [...p.contactChannels, nextCh],
-                          }));
-                        }}
-                        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-zinc-950 dark:bg-zinc-100 px-3 py-1.5 text-xs font-medium text-white dark:text-zinc-950 cursor-pointer"
+                        onClick={() => void fetchInquiries()}
+                        disabled={inquiriesLoading}
+                        className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-zinc-200 dark:border-[#363b47] bg-white dark:bg-[#22252c] px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-[#2c313b] cursor-pointer disabled:opacity-50"
                       >
-                        <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Add Channel</span>
+                        <RefreshCw
+                          className={`h-3.5 w-3.5 ${inquiriesLoading ? 'animate-spin' : ''}`}
+                          aria-hidden="true"
+                        />
+                        <span>Refresh</span>
                       </button>
-                    </div>
 
-                    {draft.contactChannels.map((ch) => (
-                      <div
-                        key={ch.id}
-                        className={`rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-4 grid grid-cols-1 sm:grid-cols-5 gap-3 items-end ${
-                          ch.hidden ? 'opacity-60' : ''
-                        }`}
-                      >
-                        <Field
-                          label="Label"
-                          value={ch.label}
-                          onChange={(v) =>
-                            updateDraft((p) => ({
-                              ...p,
-                              contactChannels: p.contactChannels.map((x) =>
-                                x.id === ch.id ? { ...x, label: v } : x
-                              ),
-                            }))
-                          }
-                        />
-                        <Field
-                          label="Display Handle"
-                          value={ch.handle}
-                          onChange={(v) =>
-                            updateDraft((p) => ({
-                              ...p,
-                              contactChannels: p.contactChannels.map((x) =>
-                                x.id === ch.id ? { ...x, handle: v } : x
-                              ),
-                            }))
-                          }
-                        />
-                        <div className="sm:col-span-2">
-                          <Field
-                            label="Link URL"
-                            value={ch.href}
-                            onChange={(v) =>
-                              updateDraft((p) => ({
-                                ...p,
-                                contactChannels: p.contactChannels.map((x) =>
-                                  x.id === ch.id ? { ...x, href: v } : x
-                                ),
-                              }))
-                            }
-                          />
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <VisibilityButton
-                            hidden={Boolean(ch.hidden)}
-                            onToggle={() =>
-                              updateDraft((p) => ({
-                                ...p,
-                                contactChannels: p.contactChannels.map((x) =>
-                                  x.id === ch.id ? { ...x, hidden: !x.hidden } : x
-                                ),
-                              }))
-                            }
-                          />
-                          <button
-                            type="button"
-                            onClick={() =>
-                              updateDraft((p) => ({
-                                ...p,
-                                contactChannels: p.contactChannels.filter((x) => x.id !== ch.id),
-                              }))
-                            }
-                            aria-label="Remove contact channel"
-                            className="min-h-[40px] px-2.5 rounded-lg border border-zinc-200 dark:border-zinc-800 text-zinc-500 hover:text-red-600 cursor-pointer"
-                          >
-                            <Trash2 className="h-4 w-4" aria-hidden="true" />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-
-                  {/* Inbox */}
-                  <div className="space-y-4">
-                    <div className="flex items-center justify-between">
-                      <h3 className="font-display text-lg font-bold">
-                        Contact Form Inbox ({inquiries.length})
-                      </h3>
-                      {inquiries.length > 0 && (
+                      {inquiries.length > 0 && !confirmClearInbox && (
                         <button
                           type="button"
-                          onClick={() => void handleClearInquiries()}
-                          className="text-xs font-medium text-red-600 dark:text-red-400 hover:underline cursor-pointer"
+                          onClick={() => setConfirmClearInbox(true)}
+                          className="text-xs font-medium text-zinc-500 hover:text-red-600 dark:text-zinc-400 dark:hover:text-red-400 px-2 py-1 cursor-pointer"
                         >
-                          Clear All Messages
+                          Clear All
                         </button>
                       )}
                     </div>
-
-                    {inquiriesLoading ? (
-                      <p className="text-sm text-zinc-500">Loading inbox...</p>
-                    ) : inquiries.length === 0 ? (
-                      <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-6 text-sm text-zinc-500 dark:text-zinc-400">
-                        No contact form submissions yet.
-                      </div>
-                    ) : (
-                      <div className="space-y-3">
-                        {inquiries.map((inq) => (
-                          <div
-                            key={inq.id}
-                            className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-4 space-y-2"
-                          >
-                            <div className="flex items-start justify-between gap-3">
-                              <div>
-                                <p className="text-sm font-semibold text-zinc-950 dark:text-zinc-50">
-                                  {inq.subject}
-                                </p>
-                                <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                                  {inq.name} · {inq.email} · {inq.submittedAt}
-                                </p>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => void handleDeleteInquiry(inq.id)}
-                                aria-label="Delete message"
-                                className="p-1.5 rounded text-zinc-400 hover:text-red-600 cursor-pointer"
-                              >
-                                <Trash2 className="h-4 w-4" aria-hidden="true" />
-                              </button>
-                            </div>
-                            <p className="text-sm text-zinc-700 dark:text-zinc-300 leading-relaxed">
-                              {inq.message}
-                            </p>
-                          </div>
-                        ))}
-                      </div>
-                    )}
                   </div>
+
+                  {confirmClearInbox && (
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-200 dark:border-[#363b47] bg-zinc-100/80 dark:bg-[#22252c] px-4 py-3 text-xs">
+                      <span className="text-zinc-700 dark:text-zinc-300">
+                        Delete all {inquiries.length} contact messages permanently?
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setConfirmClearInbox(false)}
+                          className="rounded-lg border border-zinc-300 dark:border-[#3f4654] bg-white dark:bg-[#2a2e37] px-3 py-1.5 font-medium text-zinc-700 dark:text-zinc-200 cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleClearInquiries()}
+                          className="rounded-lg bg-zinc-900 dark:bg-zinc-100 px-3 py-1.5 font-medium text-white dark:text-zinc-950 hover:bg-red-600 dark:hover:bg-red-500 dark:hover:text-white transition-colors cursor-pointer"
+                        >
+                          Confirm Clear
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {inquiriesLoading ? (
+                    <p className="text-sm text-zinc-500">Loading inbox...</p>
+                  ) : inquiries.length === 0 ? (
+                    <div className="rounded-xl border border-zinc-200 dark:border-[#323743] amoled:border-zinc-800 bg-white dark:bg-[#22252c] amoled:bg-zinc-950 p-6 text-sm text-zinc-500 dark:text-zinc-400">
+                      No contact form submissions yet.
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {inquiries.map((inq) => (
+                        <div
+                          key={inq.id}
+                          className="rounded-xl border border-zinc-200 dark:border-[#323743] amoled:border-zinc-800 bg-white dark:bg-[#22252c] amoled:bg-zinc-950 p-4 space-y-2"
+                        >
+                          <div className="flex items-start justify-between gap-3">
+                            <div>
+                              <p className="text-sm font-semibold text-zinc-950 dark:text-zinc-50">
+                                {inq.subject}
+                              </p>
+                              <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                                {inq.name} · {inq.email} · {inq.submittedAt}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => void handleDeleteInquiry(inq.id)}
+                              aria-label="Delete message"
+                              className="p-1.5 rounded text-zinc-400 hover:text-red-600 cursor-pointer"
+                            >
+                              <Trash2 className="h-4 w-4" aria-hidden="true" />
+                            </button>
+                          </div>
+                          <p className="text-sm text-zinc-700 dark:text-zinc-300 leading-relaxed whitespace-pre-wrap">
+                            {inq.message}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
 
-              {/* BACKUP & DATABASE TAB */}
+              {/* 12. BACKUP / IMPORT */}
               {activeTab === 'backup' && (
                 <div className="max-w-2xl space-y-6">
-                  <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-6 space-y-4">
-                    <h3 className="font-display text-lg font-bold">Database &amp; Backups</h3>
+                  <div className="rounded-xl border border-zinc-200 dark:border-[#323743] amoled:border-zinc-800 bg-white dark:bg-[#22252c] amoled:bg-zinc-950 p-6 space-y-4">
+                    <h3 className="font-display text-lg font-bold">Backup &amp; Import</h3>
                     <p className="text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed">
-                      Active backend engine: <strong className="text-zinc-900 dark:text-zinc-100">{engineLabel(storageEngine)}</strong>.
-                      When running in cloud preview where a private PC or LAN database is not publicly exposed, the server automatically uses its built-in NoSQL store (<code className="font-mono text-xs">data/</code>). When deployed on your PC or private hosting with <code className="font-mono text-xs">MYSQL_HOST</code> or <code className="font-mono text-xs">MONGODB_URI</code> reachable, it connects and creates tables automatically.
+                      Active backend engine:{' '}
+                      <strong className="text-zinc-900 dark:text-zinc-100">
+                        {engineLabel(storageEngine)}
+                      </strong>
+                      . Exports reflect your current editor state, while imports save directly to the database.
                     </p>
 
-                    <div className="flex flex-wrap items-center gap-3 pt-2">
+                    <div className="flex flex-wrap items-center gap-3 pt-1">
                       <button
                         type="button"
                         onClick={handleExportJson}
-                        className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-4 py-2 text-xs font-medium hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+                        className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-zinc-200 dark:border-[#363b47] amoled:border-zinc-800 bg-white dark:bg-[#2a2e37] amoled:bg-zinc-900 px-4 py-2 text-xs font-medium hover:bg-zinc-100 dark:hover:bg-[#333843] transition-colors cursor-pointer"
                       >
                         <Download className="h-4 w-4" aria-hidden="true" />
                         <span>Export JSON Backup</span>
@@ -2734,14 +3181,14 @@ export default function AdminPanel({
 
                       <button
                         type="button"
-                        onClick={handleExportMysqlSql}
-                        className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-4 py-2 text-xs font-medium hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+                        onClick={() => setShowSqlExportDialog(true)}
+                        className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-zinc-200 dark:border-[#363b47] amoled:border-zinc-800 bg-white dark:bg-[#2a2e37] amoled:bg-zinc-900 px-4 py-2 text-xs font-medium hover:bg-zinc-100 dark:hover:bg-[#333843] transition-colors cursor-pointer"
                       >
-                        <Download className="h-4 w-4" aria-hidden="true" />
-                        <span>Export MySQL Seed (.sql)</span>
+                        <Database className="h-4 w-4" aria-hidden="true" />
+                        <span>Export SQL (.sql)</span>
                       </button>
 
-                      <label className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-4 py-2 text-xs font-medium hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer">
+                      <label className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-zinc-200 dark:border-[#363b47] amoled:border-zinc-800 bg-white dark:bg-[#2a2e37] amoled:bg-zinc-900 px-4 py-2 text-xs font-medium hover:bg-zinc-100 dark:hover:bg-[#333843] transition-colors cursor-pointer">
                         <Upload className="h-4 w-4" aria-hidden="true" />
                         <span>Import JSON Backup</span>
                         <input
@@ -2752,285 +3199,249 @@ export default function AdminPanel({
                         />
                       </label>
                     </div>
-                  </div>
 
-                  <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-6 space-y-4">
-                    <h4 className="font-display text-base font-bold">Reset to Default CV Data</h4>
-                    <p className="text-sm text-zinc-600 dark:text-zinc-400">
-                      Restores your initial CV profile, projects, experience, and skills.
-                    </p>
-
-                    {!confirmReset ? (
-                      <button
-                        type="button"
-                        onClick={() => setConfirmReset(true)}
-                        className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-red-200 dark:border-red-900/60 px-4 py-2 text-xs font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors cursor-pointer"
-                      >
-                        <RotateCcw className="h-4 w-4" aria-hidden="true" />
-                        <span>Reset Portfolio Data</span>
-                      </button>
-                    ) : (
-                      <div className="flex flex-wrap items-center gap-3">
-                        <button
-                          type="button"
-                          onClick={() => void handleResetDefaults()}
-                          className="inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-red-600 hover:bg-red-700 px-4 py-2 text-xs font-medium text-white cursor-pointer"
-                        >
-                          Confirm Reset
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmReset(false)}
-                          className="inline-flex min-h-[40px] items-center rounded-lg border border-zinc-200 dark:border-zinc-800 px-4 py-2 text-xs font-medium cursor-pointer"
-                        >
-                          Cancel
-                        </button>
+                    {showSqlExportDialog && (
+                      <div className="rounded-xl border border-zinc-200 dark:border-[#363b47] amoled:border-zinc-800 bg-zinc-50 dark:bg-[#1a1c20] p-4 space-y-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <h4 className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                              Choose SQL Export Format
+                            </h4>
+                            <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                              Export only the empty database tables or include your portfolio data and inbox messages.
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setShowSqlExportDialog(false)}
+                            aria-label="Close SQL export options"
+                            className="p-1 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 cursor-pointer"
+                          >
+                            <X className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          <button
+                            type="button"
+                            onClick={() => handleExportMysqlSql(false)}
+                            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-zinc-300 dark:border-[#3f4654] bg-white dark:bg-[#2a2e37] px-3.5 py-1.5 text-xs font-medium text-zinc-800 dark:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-[#333843] cursor-pointer"
+                          >
+                            <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Empty Schema Only</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleExportMysqlSql(true)}
+                            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 px-3.5 py-1.5 text-xs font-medium text-white cursor-pointer"
+                          >
+                            <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Include Data &amp; Inquiries</span>
+                          </button>
+                        </div>
                       </div>
                     )}
+                  </div>
+
+                  {/* Subtle Reset Portfolio Data Confirmation */}
+                  <div className="rounded-xl border border-zinc-200 dark:border-[#323743] amoled:border-zinc-800 bg-white dark:bg-[#22252c] amoled:bg-zinc-950 p-6 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <h4 className="font-display text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                          Reset Portfolio Data
+                        </h4>
+                        <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                          Restore the initial template defaults across all sections.
+                        </p>
+                      </div>
+
+                      {!confirmReset && (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmReset(true)}
+                          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-zinc-200 dark:border-[#363b47] px-3 py-1.5 text-xs font-medium text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-zinc-50 hover:border-zinc-400 transition-colors cursor-pointer"
+                        >
+                          <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Reset...</span>
+                        </button>
+                      )}
+                    </div>
+
+                    {confirmReset && (
+                      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-zinc-200 dark:border-[#363b47] bg-zinc-50 dark:bg-[#1a1c20] px-4 py-3 text-xs">
+                        <span className="text-zinc-600 dark:text-zinc-300">
+                          Are you sure? Consider exporting a JSON backup first.
+                        </span>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setConfirmReset(false)}
+                            className="min-h-[32px] rounded-lg border border-zinc-300 dark:border-[#3f4654] bg-white dark:bg-[#2a2e37] px-3 py-1 font-medium text-zinc-700 dark:text-zinc-200 cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleResetDefaults()}
+                            disabled={saving}
+                            className="min-h-[32px] rounded-lg bg-zinc-900 dark:bg-zinc-100 px-3 py-1 font-medium text-white dark:text-zinc-950 hover:bg-red-600 dark:hover:bg-red-500 dark:hover:text-white transition-colors disabled:opacity-50 cursor-pointer"
+                          >
+                            {saving ? 'Resetting...' : 'Yes, Reset'}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* 13. ABOUT */}
+              {activeTab === 'about' && (
+                <div className="max-w-2xl space-y-5">
+                  <div className="rounded-xl border border-zinc-200 dark:border-[#323743] amoled:border-zinc-800 bg-white dark:bg-[#22252c] amoled:bg-zinc-950 p-6 space-y-4">
+                    <div className="flex items-center gap-3">
+                      <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 shrink-0">
+                        <Info className="h-5 w-5" aria-hidden="true" />
+                      </div>
+                      <div>
+                        <h3 className="font-display text-lg font-bold">About This Portfolio Template</h3>
+                        <p className="text-xs font-mono text-zinc-500 dark:text-zinc-400">
+                          {versionLabel}
+                        </p>
+                      </div>
+                    </div>
+
+                    <p className="text-sm leading-relaxed text-zinc-600 dark:text-zinc-300">
+                      Open-source developer portfolio &amp; live CMS with server-rendered SEO/AIO
+                      metadata, single-page A4 PDF resume generation, dual OAuth login, and support
+                      for MongoDB, MySQL, or local NoSQL storage.
+                    </p>
+
+                    <div className="border-t border-zinc-200/80 dark:border-[#323743] amoled:border-zinc-800 pt-4 space-y-2 text-sm">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+                          Created by
+                        </span>
+                        <span className="font-medium text-zinc-950 dark:text-zinc-100">
+                          Muhammad Saad (saad1430)
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+                          GitHub Profile
+                        </span>
+                        <a
+                          href={TEMPLATE_AUTHOR_GITHUB}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 font-mono text-xs text-blue-600 dark:text-blue-400 hover:underline"
+                        >
+                          <span>github.com/saad1430</span>
+                          <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+                        </a>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+                          Repository
+                        </span>
+                        <a
+                          href={TEMPLATE_REPO_URL}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 font-mono text-xs text-blue-600 dark:text-blue-400 hover:underline"
+                        >
+                          <span>github.com/saad1430/portfolio</span>
+                          <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+                        </a>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2.5 pt-2">
+                      <a
+                        href={TEMPLATE_REPO_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-zinc-200 dark:border-[#363b47] bg-zinc-50 dark:bg-[#2a2e37] hover:bg-zinc-100 dark:hover:bg-[#333843] px-4 py-2 text-xs font-medium text-zinc-900 dark:text-zinc-100 transition-colors"
+                      >
+                        <Star className="h-4 w-4 text-amber-500" aria-hidden="true" />
+                        <span>View &amp; Star Repository</span>
+                      </a>
+
+                      <a
+                        href={VERCEL_DEPLOY_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-zinc-950 dark:bg-zinc-100 hover:bg-zinc-800 dark:hover:bg-zinc-200 px-4 py-2 text-xs font-medium text-white dark:text-zinc-950 transition-colors"
+                      >
+                        <span>Deploy Copy on Vercel</span>
+                        <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+                      </a>
+                    </div>
                   </div>
                 </div>
               )}
             </div>
           </div>
         )}
-      </div>
-    </div>
-  );
-}
 
-function VisibilityButton({
-  hidden,
-  onToggle,
-}: {
-  hidden: boolean;
-  onToggle: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onToggle}
-      title={hidden ? 'Hidden — click to show' : 'Visible — click to hide'}
-      className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors shrink-0 cursor-pointer ${
-        hidden
-          ? 'border-zinc-200 dark:border-zinc-800 bg-zinc-100 dark:bg-zinc-900 text-zinc-500 dark:text-zinc-400'
-          : 'border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-900'
-      }`}
-    >
-      {hidden ? (
-        <>
-          <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Hidden</span>
-        </>
-      ) : (
-        <>
-          <Eye className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" aria-hidden="true" />
-          <span>Visible</span>
-        </>
-      )}
-    </button>
-  );
-}
-
-function Field({
-  label,
-  value,
-  onChange,
-}: {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-}) {
-  return (
-    <div>
-      <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1.5">
-        {label}
-      </label>
-      <input
-        type="text"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="w-full min-h-[40px] rounded-lg border border-zinc-300 dark:border-[#363b47] amoled:border-zinc-800 bg-zinc-50 dark:bg-[#2a2e37] amoled:bg-zinc-900 px-3 py-2 text-base sm:text-sm text-zinc-950 dark:text-zinc-100 focus:border-blue-600 focus:outline-none"
-      />
-    </div>
-  );
-}
-
-function TextAreaField({
-  label,
-  value,
-  rows,
-  onChange,
-}: {
-  label: string;
-  value: string;
-  rows: number;
-  onChange: (value: string) => void;
-}) {
-  return (
-    <div>
-      <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1.5">
-        {label}
-      </label>
-      <textarea
-        rows={rows}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="w-full rounded-lg border border-zinc-300 dark:border-[#363b47] amoled:border-zinc-800 bg-zinc-50 dark:bg-[#2a2e37] amoled:bg-zinc-900 px-3 py-2 text-base sm:text-sm text-zinc-950 dark:text-zinc-100 focus:border-blue-600 focus:outline-none resize-y"
-      />
-    </div>
-  );
-}
-
-function ImageEditorField({
-  title,
-  sessionToken,
-  imageUrl,
-  imageAlt,
-  onChangeUrl,
-  onChangeAlt,
-}: {
-  title: string;
-  sessionToken: string | null;
-  imageUrl: string;
-  imageAlt: string;
-  onChangeUrl: (url: string) => void;
-  onChangeAlt: (alt: string) => void;
-}) {
-  const [uploading, setUploading] = useState(false);
-  const [uploadError, setUploadError] = useState<string | null>(null);
-
-  const handleFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setUploadError(null);
-
-    if (file.size > 3 * 1024 * 1024) {
-      setUploadError('Please select an image smaller than 3 MB.');
-      e.target.value = '';
-      return;
-    }
-
-    setUploading(true);
-    try {
-      const dataUrl = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result || ''));
-        reader.onerror = () => reject(new Error('Failed to read image file.'));
-        reader.readAsDataURL(file);
-      });
-
-      const res = await fetch('/api/uploads', {
-        method: 'POST',
-        credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(sessionToken ? { Authorization: `Bearer ${sessionToken}` } : {}),
-        },
-        body: JSON.stringify({
-          filename: file.name,
-          contentBase64: dataUrl,
-        }),
-      });
-      const json = (await res.json()) as { url?: string; error?: string };
-      if (!res.ok || !json.url) {
-        setUploadError(json.error || 'Image upload failed.');
-        return;
-      }
-      onChangeUrl(json.url);
-    } catch {
-      setUploadError('Unable to upload image right now.');
-    } finally {
-      setUploading(false);
-      e.target.value = '';
-    }
-  };
-
-  return (
-    <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/40 p-4 space-y-3.5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-900 dark:text-zinc-100">
-          <ImageIcon className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" aria-hidden="true" />
-          <span>{title}</span>
-        </span>
-
-        <div className="flex items-center gap-2">
-          <label className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-zinc-950 dark:bg-zinc-100 px-3 py-1 text-xs font-medium text-white dark:text-zinc-950 hover:bg-zinc-800 dark:hover:bg-zinc-200 transition-colors cursor-pointer">
-            <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>{uploading ? 'Uploading...' : 'Upload Image'}</span>
-            <input
-              type="file"
-              accept="image/png,image/jpeg,image/webp"
-              disabled={uploading}
-              onChange={(e) => void handleFileChange(e)}
-              className="sr-only"
-            />
-          </label>
-
-          {imageUrl && (
-            <button
-              type="button"
-              onClick={() => onChangeUrl('')}
-              className="inline-flex min-h-[34px] items-center rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-2.5 py-1 text-xs font-medium text-zinc-600 dark:text-zinc-300 hover:text-red-600 dark:hover:text-red-400 cursor-pointer"
+        {/* Inline Unsaved Changes / Discard Confirmation Overlay */}
+        {confirmPrompt && isOwnerSession && (
+          <div className="absolute inset-0 z-20 flex items-center justify-center bg-zinc-950/55 backdrop-blur-[2px] p-4">
+            <div
+              role="alertdialog"
+              aria-modal="true"
+              aria-label="Unsaved changes confirmation"
+              className="w-full max-w-md rounded-2xl border border-zinc-200 dark:border-[#363b47] amoled:border-zinc-800 bg-white dark:bg-[#22252c] amoled:bg-zinc-950 p-6 shadow-2xl space-y-4"
             >
-              Remove
-            </button>
-          )}
-        </div>
-      </div>
+              <div className="space-y-1.5">
+                <h3 className="font-display text-base font-bold text-zinc-950 dark:text-zinc-50">
+                  {confirmPrompt === 'discard'
+                    ? 'Discard unsaved changes?'
+                    : confirmPrompt === 'logout'
+                    ? 'Unsaved changes before signing out'
+                    : 'Unsaved changes before closing'}
+                </h3>
+                <p className="text-xs leading-relaxed text-zinc-600 dark:text-zinc-300">
+                  {confirmPrompt === 'discard'
+                    ? 'All edits made since your last save will be undone and restored to the saved version.'
+                    : 'You have unsaved edits in the Portfolio Editor. Save or discard them before leaving.'}
+                </p>
+              </div>
 
-      {imageUrl && (
-        <div className="relative h-36 w-full overflow-hidden rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-100 dark:bg-zinc-900">
-          <img
-            src={imageUrl}
-            alt={imageAlt || title}
-            className="h-full w-full object-cover"
-          />
-        </div>
-      )}
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setConfirmPrompt(null)}
+                  className="min-h-[38px] rounded-lg border border-zinc-200 dark:border-[#363b47] bg-white dark:bg-[#2a2e37] px-3.5 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-[#333843] cursor-pointer"
+                >
+                  Keep Editing
+                </button>
 
-      {uploadError && (
-        <p role="alert" className="text-xs text-red-600 dark:text-red-400">
-          {uploadError}
-        </p>
-      )}
+                <button
+                  type="button"
+                  onClick={handleConfirmDiscardAction}
+                  className="min-h-[38px] rounded-lg border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/30 px-3.5 py-1.5 text-xs font-medium text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-950/50 cursor-pointer"
+                >
+                  {confirmPrompt === 'discard' ? 'Confirm Discard' : 'Discard Changes'}
+                </button>
 
-      <div>
-        <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1.5">
-          Cover Visual Preset
-        </label>
-        <select
-          value={
-            PRESET_IMAGES.some((img) => img.value === imageUrl)
-              ? imageUrl
-              : '__custom__'
-          }
-          onChange={(e) => {
-            if (e.target.value !== '__custom__') {
-              onChangeUrl(e.target.value);
-            }
-          }}
-          className="w-full min-h-[40px] rounded-lg border border-zinc-300 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-3 py-2 text-sm text-zinc-950 dark:text-zinc-100"
-        >
-          {PRESET_IMAGES.map((img) => (
-            <option key={img.label} value={img.value}>
-              {img.label}
-            </option>
-          ))}
-          <option value="__custom__">Uploaded / Custom Image URL</option>
-        </select>
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <Field
-          label="Image Path or HTTPS URL"
-          value={imageUrl}
-          onChange={onChangeUrl}
-        />
-        <Field
-          label="Image Alt Text"
-          value={imageAlt}
-          onChange={onChangeAlt}
-        />
+                {confirmPrompt !== 'discard' && (
+                  <button
+                    type="button"
+                    onClick={() => void handleSaveAndProceed()}
+                    disabled={saving}
+                    className="min-h-[38px] rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 px-3.5 py-1.5 text-xs font-medium text-white cursor-pointer"
+                  >
+                    {saving
+                      ? 'Saving...'
+                      : confirmPrompt === 'logout'
+                      ? 'Save & Sign Out'
+                      : 'Save & Close'}
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
