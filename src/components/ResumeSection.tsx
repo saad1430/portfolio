@@ -17,6 +17,7 @@ interface ResumeSectionProps {
   certificates: CertificateItem[];
   skillGroups: SkillGroup[];
   onDownloadCv: () => void;
+  onPrintCv: () => void;
 }
 
 type ResumeView = 'all' | 'experience' | 'skills';
@@ -29,6 +30,7 @@ export default function ResumeSection({
   certificates,
   skillGroups,
   onDownloadCv,
+  onPrintCv,
 }: ResumeSectionProps) {
   const [view, setView] = useState<ResumeView>('all');
 
@@ -41,7 +43,7 @@ export default function ResumeSection({
   const hasRightCol = visibleSkills.length > 0 || visibleCertificates.length > 0;
 
   const handlePrint = () => {
-    window.print();
+    onPrintCv();
   };
 
   return (

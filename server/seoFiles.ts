@@ -207,9 +207,22 @@ export function buildLlmTxt(
   return `${lines.join('\n')}\n`;
 }
 
-export function buildSitemapXml(origin: string): string {
+function resolveSitemapLastMod(lastModified?: string): string {
+  if (typeof lastModified === 'string') {
+    const trimmed = lastModified.trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed) && Number.isFinite(Date.parse(trimmed))) {
+      return trimmed;
+    }
+    if (trimmed.length <= 40 && Number.isFinite(Date.parse(trimmed))) {
+      return new Date(Date.parse(trimmed)).toISOString();
+    }
+  }
+  return new Date().toISOString().split('T')[0];
+}
+
+export function buildSitemapXml(origin: string, lastModified?: string): string {
   const baseUrl = cleanBaseUrl(origin);
-  const lastmod = new Date().toISOString().split('T')[0];
+  const lastmod = resolveSitemapLastMod(lastModified);
   const urls = [
     { loc: `${baseUrl}/`, changefreq: 'weekly', priority: '1.0' },
     { loc: `${baseUrl}/llms.txt`, changefreq: 'weekly', priority: '0.7' },

@@ -27,6 +27,7 @@ import {
 } from './metaHtml.ts';
 import { getAppVersionInfo } from './appMeta.ts';
 import { buildLlmTxt, buildRobotsTxt, buildSitemapXml } from './seoFiles.ts';
+import { sendInquiryEmail } from './email.ts';
 import { sendInquiryWebhooks } from './webhooks.ts';
 import {
   SESSION_COOKIE_NAME,
@@ -451,13 +452,14 @@ export function createApiApp(): Express {
     }
   });
 
-  app.get('/sitemap.xml', (req, res) => {
+  app.get('/sitemap.xml', async (req, res) => {
     try {
-      const xml = buildSitemapXml(resolveRequestOrigin(req));
+      const portfolio = await readPortfolio().catch(() => DEFAULT_PORTFOLIO_DATA);
+      const xml = buildSitemapXml(resolveRequestOrigin(req), portfolio.updatedAt);
       res
         .status(200)
         .setHeader('Content-Type', 'application/xml; charset=utf-8')
-        .setHeader('Cache-Control', 'public, max-age=300, s-maxage=300')
+        .setHeader('Cache-Control', 'no-cache, no-store, must-revalidate')
         .send(xml);
     } catch (error) {
       console.error('Failed to generate sitemap.xml:', error);
@@ -808,17 +810,24 @@ export function createApiApp(): Express {
 
       const saved = await createInquiry(inquiry);
       const portfolio = await readPortfolio().catch(() => DEFAULT_PORTFOLIO_DATA);
-      try {
-        await sendInquiryWebhooks(saved, {
-          name: portfolio.profile.name || 'Portfolio',
-          url: resolveRequestOrigin(req),
-        });
-      } catch (webhookError) {
-        console.warn(
-          '[webhook] dispatch skipped:',
-          webhookError instanceof Error ? webhookError.name : 'Error'
-        );
-      }
+      const siteMeta = {
+        name: portfolio.profile.name || 'Portfolio',
+        url: resolveRequestOrigin(req),
+        ownerEmail: portfolio.profile.email || undefined,
+      };
+      const notifications = await Promise.allSettled([
+        sendInquiryWebhooks(saved, { name: siteMeta.name, url: siteMeta.url }),
+        sendInquiryEmail(saved, siteMeta),
+      ]);
+      const labels = ['webhook', 'email'] as const;
+      notifications.forEach((result, idx) => {
+        if (result.status === 'rejected') {
+          console.warn(
+            `[${labels[idx]}] dispatch skipped:`,
+            result.reason instanceof Error ? result.reason.name : 'Error'
+          );
+        }
+      });
       res.status(201).json({ inquiry: saved });
     } catch (error) {
       console.error('Failed to save inquiry:', error);

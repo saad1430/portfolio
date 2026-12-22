@@ -163,6 +163,7 @@ export interface PortfolioDatabase {
   certificates: CertificateItem[];
   skillGroups: SkillGroup[];
   contactChannels: ContactChannel[];
+  updatedAt?: string;
 }
 
 export interface SubmittedInquiry {
@@ -632,5 +633,11 @@ export function normalizePortfolioData(
     contactChannels: Array.isArray(src.contactChannels)
       ? src.contactChannels
       : DEFAULT_PORTFOLIO_DATA.contactChannels,
+    ...(typeof src.updatedAt === 'string' &&
+    src.updatedAt.trim().length > 0 &&
+    src.updatedAt.trim().length <= 40 &&
+    Number.isFinite(Date.parse(src.updatedAt))
+      ? { updatedAt: new Date(Date.parse(src.updatedAt)).toISOString() }
+      : {}),
   };
 }

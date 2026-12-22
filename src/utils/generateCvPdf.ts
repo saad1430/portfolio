@@ -693,3 +693,67 @@ export function downloadPortfolioCvPdf(data: PortfolioDatabase): void {
       .replace(/^_+|_+$/g, '') || 'Portfolio';
   doc.save(`${safeSlug}_-_CV.pdf`);
 }
+
+let activePrintFrame: HTMLIFrameElement | null = null;
+let activePrintBlobUrl: string | null = null;
+let activePrintCleanupTimer: number | null = null;
+
+function cleanupPrintFrame(): void {
+  if (activePrintCleanupTimer !== null) {
+    window.clearTimeout(activePrintCleanupTimer);
+    activePrintCleanupTimer = null;
+  }
+  if (activePrintFrame?.parentNode) {
+    activePrintFrame.parentNode.removeChild(activePrintFrame);
+  }
+  activePrintFrame = null;
+  if (activePrintBlobUrl) {
+    URL.revokeObjectURL(activePrintBlobUrl);
+    activePrintBlobUrl = null;
+  }
+}
+
+export function printPortfolioCvPdf(data: PortfolioDatabase): void {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+
+  cleanupPrintFrame();
+
+  const doc = createPortfolioCvPdf(data);
+  const blobUrl = URL.createObjectURL(doc.output('blob'));
+  activePrintBlobUrl = blobUrl;
+
+  const iframe = document.createElement('iframe');
+  iframe.setAttribute('aria-hidden', 'true');
+  iframe.title = 'Print CV';
+  iframe.style.position = 'fixed';
+  iframe.style.right = '0';
+  iframe.style.bottom = '0';
+  iframe.style.width = '1px';
+  iframe.style.height = '1px';
+  iframe.style.border = '0';
+  iframe.style.opacity = '0';
+  iframe.style.pointerEvents = 'none';
+
+  iframe.onload = () => {
+    window.setTimeout(() => {
+      try {
+        const win = iframe.contentWindow;
+        if (!win) {
+          downloadPortfolioCvPdf(data);
+          return;
+        }
+        win.focus();
+        win.print();
+      } catch {
+        downloadPortfolioCvPdf(data);
+      }
+    }, 150);
+  };
+
+  iframe.src = blobUrl;
+  activePrintFrame = iframe;
+  document.body.appendChild(iframe);
+
+  // Keep the blob URL alive long enough for print preview to read it
+  activePrintCleanupTimer = window.setTimeout(cleanupPrintFrame, 120_000);
+}

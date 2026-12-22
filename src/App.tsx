@@ -15,7 +15,7 @@ import {
   type ThemePreference,
 } from './data/portfolioData';
 import { type AuthState, type ContactPrefill } from './utils/auth';
-import { downloadPortfolioCvPdf } from './utils/generateCvPdf';
+import { downloadPortfolioCvPdf, printPortfolioCvPdf } from './utils/generateCvPdf';
 
 function applyThemeClasses(pref: ThemePreference) {
   const root = document.documentElement;
@@ -260,6 +260,10 @@ export default function App() {
     downloadPortfolioCvPdf(portfolioData);
   };
 
+  const handlePrintCv = () => {
+    printPortfolioCvPdf(portfolioData);
+  };
+
   const vis = portfolioData.sectionVisibility;
 
   return (
@@ -301,6 +305,7 @@ export default function App() {
             certificates={portfolioData.certificates}
             skillGroups={portfolioData.skillGroups}
             onDownloadCv={handleDownloadCv}
+            onPrintCv={handlePrintCv}
           />
         )}
 

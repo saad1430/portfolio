@@ -232,6 +232,10 @@ export async function readPortfolio(): Promise<PortfolioDatabase> {
 
 export async function writePortfolio(data: PortfolioDatabase): Promise<PortfolioDatabase> {
   const engine = getStorageEngine();
+  const payload: PortfolioDatabase = {
+    ...data,
+    updatedAt: new Date().toISOString(),
+  };
 
   return withExternalFallback(
     engine,
@@ -239,20 +243,20 @@ export async function writePortfolio(data: PortfolioDatabase): Promise<Portfolio
       if (engine === 'mongodb') {
         const db = await getMongoDb();
         const col = db.collection<{ _id: string; data: PortfolioDatabase }>('portfolio_content');
-        await col.updateOne({ _id: 'main' }, { $set: { data } }, { upsert: true });
-        return data;
+        await col.updateOne({ _id: 'main' }, { $set: { data: payload } }, { upsert: true });
+        return payload;
       }
 
       const pool = await getMysqlPool();
       await pool.execute(
         'INSERT INTO portfolio_documents (doc_key, payload) VALUES (?, ?) ON DUPLICATE KEY UPDATE payload = VALUES(payload)',
-        ['main', JSON.stringify(data)]
+        ['main', JSON.stringify(payload)]
       );
-      return data;
+      return payload;
     },
     async () => {
-      await writeLocalJson(PORTFOLIO_FILE, data);
-      return data;
+      await writeLocalJson(PORTFOLIO_FILE, payload);
+      return payload;
     }
   );
 }

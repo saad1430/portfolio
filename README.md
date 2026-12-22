@@ -102,6 +102,14 @@ Open `http://localhost:3000`.
 | `SLACK_WEBHOOK_URL` | Optional | Slack incoming webhook URL (`hooks.slack.com`) for contact alerts. |
 | `CUSTOM_WEBHOOK_URL` | Optional | Custom HTTPS endpoint to receive JSON contact inquiry payloads. |
 | `CUSTOM_WEBHOOK_SECRET` | Optional | HMAC-SHA256 signing secret sent as `X-Webhook-Signature` for custom webhooks. |
+| `RESEND_API_KEY` | Optional | Resend API key for sending contact form email alerts (used when paired with `CONTACT_EMAIL_FROM`). |
+| `SMTP_HOST` | Optional | SMTP server hostname for sending contact form email alerts via Nodemailer. |
+| `SMTP_PORT` | Optional | SMTP port (default: `587`; port `465` enables TLS automatically). |
+| `SMTP_SECURE` | Optional | Set `true` or `false` to override automatic TLS detection for SMTP. |
+| `SMTP_USER` | Optional | SMTP username (required when authenticating with SMTP). |
+| `SMTP_PASS` | Optional | SMTP password or app password. |
+| `CONTACT_EMAIL_FROM` | Optional | Sender address (e.g. `Portfolio <noreply@yourdomain.com>`). Defaults to `SMTP_USER` for SMTP. |
+| `CONTACT_EMAIL_TO` | Optional | Recipient email (or comma-separated emails) for contact alerts. Defaults to your profile email. |
 
 > Never commit your `.env` file or real secrets to GitHub.
 
@@ -146,7 +154,7 @@ Use your exact site origin followed by `/auth/callback`:
 All endpoints update dynamically from your saved portfolio data:
 
 - `/robots.txt` — Search and AI crawler rules (toggleable from **SEO / AIO**)
-- `/sitemap.xml` — Dynamic sitemap
+- `/sitemap.xml` — Dynamic sitemap whose `<lastmod>` timestamp updates automatically whenever you save or reset changes
 - `/llm.txt` & `/llms.txt` — Concise AI-readable profile summary
 - `/llms-full.txt` — Extended AI-readable portfolio context
 
